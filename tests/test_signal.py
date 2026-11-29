@@ -6,6 +6,7 @@ import pytest
 from scipy import signal as scipy_signal
 
 from convolinear import Signal
+from convolinear._util import seconds_to_samples
 
 
 class TestSignalConstruction:
@@ -180,6 +181,13 @@ class TestSignalTransformations:
         trimmed = sig.trim(start=0.0, end=1.0)
         assert len(trimmed) == 1000
 
+    def test_trim_end_on_float_noise_boundary(self):
+        """0.29 * 100 is 28.999999999999996; this used to keep only 28 samples."""
+        assert len(Signal(np.arange(100.0), 100).trim(0, 0.29)) == 29
+
+    def test_trim_start_on_float_noise_boundary(self):
+        assert Signal(np.arange(100.0), 100).trim(0.29).data[0] == 29.0
+
     def test_gain(self):
         sig = Signal(np.array([1.0, 2.0, 3.0]), sample_rate=3)
         amplified = sig.gain(2.0)
@@ -270,6 +278,25 @@ class TestFiltering:
         rms_out = np.sqrt(np.mean(filtered.data[edge:-edge] ** 2))
 
         assert 20 * np.log10(rms_out / rms_in) == pytest.approx(-6.02, abs=0.05)
+
+
+class TestSecondsToSamples:
+    @pytest.mark.parametrize(
+        ("seconds", "sample_rate", "expected"),
+        [
+            (0.29, 100, 29),
+            (0.2899, 100, 28),
+            (2.5, 1.0, 2),
+            (0.0, 44100.0, 0),
+            (1 / 3, 3.0, 1),
+        ],
+    )
+    def test_floors_with_snapping(self, seconds, sample_rate, expected):
+        assert seconds_to_samples(seconds, sample_rate) == expected
+
+    def test_snap_window_is_relative_and_small(self):
+        """The product is 158759999.91: rel_tol=1e-9 would wrongly snap it up to 158760000."""
+        assert seconds_to_samples(3599.999998, 44100.0) == 158759999
 
 
 class TestHighpass:
@@ -573,6 +600,17 @@ class TestFades:
         sig = Signal(np.ones(10), sample_rate=10)
         out = sig.fade_out(999.0)
         assert isinstance(out, Signal)
+
+    def test_fade_in_on_float_noise_boundary(self):
+        """0.29 s at 100 Hz is a 29-sample ramp; it used to be 28, so data[27] was 1.0."""
+        faded = Signal(np.ones(100), 100).fade_in(0.29)
+        assert faded.data[28] == 1.0
+        assert faded.data[27] < 1.0
+
+    def test_fade_out_on_float_noise_boundary(self):
+        faded = Signal(np.ones(100), 100).fade_out(0.29)
+        assert faded.data[-29] == 1.0
+        assert faded.data[-28] < 1.0
 
     def test_fade_in_out_chain(self):
         sig = Signal.sine(440, duration=1.0, sample_rate=8000)

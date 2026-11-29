@@ -5,6 +5,7 @@ Not re-exported from ``convolinear``.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
@@ -31,6 +32,20 @@ def require_finite(values: npt.NDArray[Any], what: str, hint: str = "") -> None:
     if hint:
         message = f"{message} {hint}"
     raise ValueError(message)
+
+
+def seconds_to_samples(seconds: float, sample_rate: float) -> int:
+    """Convert a time in seconds to a whole number of samples, rounding down.
+
+    The product is floored, except that a value within floating-point noise
+    of an integer snaps to it: 0.29 s at 100 Hz is 28.999999999999996 in
+    binary floating point, and means 29 samples, not 28.
+    """
+    exact = seconds * sample_rate
+    nearest = round(exact)
+    if math.isclose(exact, nearest, rel_tol=1e-12, abs_tol=1e-9):
+        return int(nearest)
+    return math.floor(exact)
 
 
 def frozen(values: npt.ArrayLike) -> npt.NDArray[np.float64]:

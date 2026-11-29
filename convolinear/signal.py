@@ -13,7 +13,7 @@ import numpy.typing as npt
 from scipy import signal as scipy_signal
 from scipy.io import loadmat, wavfile
 
-from ._util import require_finite
+from ._util import require_finite, seconds_to_samples
 
 WindowName = Literal["hann", "hamming", "blackman", "bartlett"]
 ConvolveMode = Literal["full", "same", "valid"]
@@ -695,6 +695,9 @@ class Signal:
         """Cut the signal to a time range, in seconds.
 
         ``end`` beyond the signal's duration is capped at the end of the signal.
+        Times are converted to sample indices by rounding down, and a time
+        within floating-point noise of a sample boundary counts as that
+        boundary.
 
         Raises:
             ValueError: if ``start`` is negative, ``end`` is before ``start``,
@@ -704,8 +707,8 @@ class Signal:
             raise ValueError(f"trim start must be non-negative, got {start}.")
         if end is not None and end < start:
             raise ValueError(f"trim end ({end}) must not be before start ({start}).")
-        start_idx = int(start * self.sample_rate)
-        end_idx = int(end * self.sample_rate) if end is not None else len(self.data)
+        start_idx = seconds_to_samples(start, self.sample_rate)
+        end_idx = seconds_to_samples(end, self.sample_rate) if end is not None else len(self.data)
         end_idx = min(end_idx, len(self.data))
         if start_idx >= end_idx:
             raise ValueError(
@@ -820,7 +823,7 @@ class Signal:
         The ramp is capped at the full signal length so oversized durations
         do not raise an error.
         """
-        n_fade = min(int(duration * self.sample_rate), len(self.data))
+        n_fade = min(seconds_to_samples(duration, self.sample_rate), len(self.data))
         envelope = self.data.copy()
         if n_fade < 1:  # ramp shorter than a sample - nothing to fade
             return Signal(envelope, self.sample_rate)
@@ -833,7 +836,7 @@ class Signal:
         The ramp is capped at the full signal length so oversized durations
         do not raise an error.
         """
-        n_fade = min(int(duration * self.sample_rate), len(self.data))
+        n_fade = min(seconds_to_samples(duration, self.sample_rate), len(self.data))
         envelope = self.data.copy()
         if n_fade < 1:  # ramp shorter than a sample; envelope[-0:] would be the
             return Signal(envelope, self.sample_rate)  # whole array - guard it

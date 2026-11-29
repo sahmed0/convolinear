@@ -7,6 +7,7 @@ from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 
 from convolinear import Signal
+from convolinear._util import seconds_to_samples
 
 settings.register_profile("default", deadline=None)  # numpy-heavy tests; wall-time varies
 settings.load_profile("default")
@@ -74,9 +75,22 @@ def test_trim_never_returns_garbage(data, rate, start, end):
         result = sig.trim(start, end)
     except ValueError:
         return
-    expected_len = min(int(end * rate), n) - int(start * rate)
+    # This test checks that trim caps the end and rejects empty ranges.
+    # test_trim_to_k_samples_keeps_k_samples below checks the rounding.
+    expected_len = min(seconds_to_samples(end, rate), n) - seconds_to_samples(start, rate)
     assert len(result) == expected_len
     assert len(result) >= 1
+
+
+@given(
+    st.integers(1, 2048).flatmap(lambda n: st.tuples(st.just(n), st.integers(1, n))),
+    rates,
+)
+def test_trim_to_k_samples_keeps_k_samples(n_and_k, rate):
+    """Trimming to k / rate seconds keeps exactly k samples (0.2.1 sometimes kept k - 1)."""
+    n, k = n_and_k
+    sig = Signal(np.zeros(n), rate)
+    assert len(sig.trim(0, k / rate)) == k
 
 
 @given(
