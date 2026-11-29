@@ -859,10 +859,12 @@ class Signal:
         Args:
             cutoff: Cutoff frequency in Hz. The response there is -6.02 dB.
             order:  Order of the Butterworth design. The forward-backward pass
-                    doubles the effective order.
+                    doubles the effective order. Must be a positive integer.
 
         Raises:
-            ValueError: if ``cutoff`` is outside (0, Nyquist).
+            ValueError: if ``cutoff`` is outside (0, Nyquist), ``order`` is not
+                a positive integer, or the signal has too few samples for a
+                filter of this order (the message gives the minimum).
         """
         return self._butter_filter(cutoff, order, btype="low")
 
@@ -874,7 +876,9 @@ class Signal:
         and the filter is non-causal.
 
         Raises:
-            ValueError: if ``cutoff`` is outside (0, Nyquist).
+            ValueError: if ``cutoff`` is outside (0, Nyquist), ``order`` is not
+                a positive integer, or the signal has too few samples for a
+                filter of this order (the message gives the minimum).
         """
         return self._butter_filter(cutoff, order, btype="high")
 
@@ -886,7 +890,9 @@ class Signal:
         ``2 * order``, and the filter is non-causal.
 
         Raises:
-            ValueError: if either cutoff is outside (0, Nyquist).
+            ValueError: if either cutoff is outside (0, Nyquist), ``order`` is
+                not a positive integer, or the signal has too few samples for a
+                filter of this order (the message gives the minimum).
         """
         return self._butter_filter([low, high], order, btype="band")
 
@@ -901,7 +907,9 @@ class Signal:
         ``2 * order``, and the filter is non-causal.
 
         Raises:
-            ValueError: if either cutoff is outside (0, Nyquist).
+            ValueError: if either cutoff is outside (0, Nyquist), ``order`` is
+                not a positive integer, or the signal has too few samples for a
+                filter of this order (the message gives the minimum).
         """
         return self._butter_filter([low, high], order, btype="bandstop")
 
@@ -911,6 +919,13 @@ class Signal:
         order: int,
         btype: Literal["low", "high", "band", "bandstop"],
     ) -> Signal:
+        # bool is an int subclass, and butter() would accept a float such as
+        # 4.0, so check the type explicitly rather than relying on SciPy.
+        if isinstance(order, bool) or not isinstance(order, (int, np.integer)) or order < 1:
+            raise ValueError(f"Filter order must be a positive integer, got {order!r}.")
+        # SciPy's butter() computes -order, which overflows for unsigned NumPy integers
+        # (np.uint16(4) makes it fail), so pass a plain Python int.
+        order = int(order)
         nyquist = self.sample_rate / 2
         normalized = np.asarray(cutoff) / nyquist
         if np.any(normalized >= 1) or np.any(normalized <= 0):
@@ -923,7 +938,24 @@ class Signal:
         # designs lose numerical accuracy badly in transfer-function form.
         # sosfiltfilt runs the filter forward then backward - zero phase, at
         # the cost of a squared magnitude response (see lowpass's docstring).
-        filtered = scipy_signal.sosfiltfilt(sos, self.data)
+
+        # sosfiltfilt's default padlen, computed here and passed explicitly below so
+        # that this length check and the filter itself can never disagree.
+        padlen = 3 * (
+            2 * len(sos) + 1 - min(int((sos[:, 2] == 0).sum()), int((sos[:, 5] == 0).sum()))
+        )
+        if len(self.data) <= padlen:
+            method = {
+                "low": "lowpass",
+                "high": "highpass",
+                "band": "bandpass",
+                "bandstop": "bandstop",
+            }[btype]
+            raise ValueError(
+                f"{method}() with order {order} needs at least {padlen + 1} samples, but this "
+                f"signal has {len(self.data)}. Use a lower order or a longer signal."
+            )
+        filtered = scipy_signal.sosfiltfilt(sos, self.data, padlen=padlen)
         return Signal(filtered, self.sample_rate)
 
     def resample(self, new_sample_rate: float) -> Signal:

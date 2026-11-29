@@ -279,6 +279,59 @@ class TestFiltering:
 
         assert 20 * np.log10(rms_out / rms_in) == pytest.approx(-6.02, abs=0.05)
 
+    @pytest.mark.parametrize(
+        ("method", "args", "minimum"),
+        [
+            ("lowpass", (10.0,), 16),
+            ("highpass", (10.0,), 16),
+            ("bandpass", (10.0, 20.0), 28),
+            ("bandstop", (10.0, 20.0), 28),
+        ],
+    )
+    def test_minimum_length(self, method, args, minimum):
+        too_short = Signal(np.ones(minimum - 1), 100)
+        with pytest.raises(ValueError, match=f"at least {minimum} samples") as excinfo:
+            getattr(too_short, method)(*args)
+        assert f"has {minimum - 1}" in str(excinfo.value)
+
+        just_enough = Signal(np.ones(minimum), 100)
+        assert len(getattr(just_enough, method)(*args)) == minimum
+
+    def test_short_signal_raises_our_message_not_scipys(self):
+        """0.2.1 raised SciPy's confusing padlen error for this 15-sample signal."""
+        with pytest.raises(ValueError, match="lowpass\\(\\) with order 4") as excinfo:
+            Signal(np.ones(15), 100).lowpass(10)
+        assert "padlen" not in str(excinfo.value)
+
+    def test_explicit_padlen_matches_scipy_default(self):
+        """Passing padlen explicitly must not change the output from SciPy's default."""
+        sig = Signal(np.random.default_rng(0).standard_normal(1000), 100)
+        sos = scipy_signal.butter(4, [0.2, 0.4], btype="band", output="sos")
+        np.testing.assert_array_equal(
+            sig.bandpass(10, 20).data, scipy_signal.sosfiltfilt(sos, sig.data)
+        )
+
+    @pytest.mark.parametrize("order", [0, -1, 2.0, True, "4"])
+    def test_rejects_non_positive_integer_order(self, order):
+        sig = Signal(np.ones(100), 100)
+        with pytest.raises(ValueError, match="positive integer"):
+            sig.lowpass(10, order=order)
+
+    def test_accepts_numpy_integer_order(self):
+        sig = Signal(np.ones(100), 100)
+        assert len(sig.lowpass(10, order=np.int64(2))) == 100
+
+    @pytest.mark.parametrize("dtype", [np.uint8, np.uint16, np.uint64])
+    def test_unsigned_numpy_order_matches_int_order(self, dtype):
+        """An unsigned NumPy order such as np.uint16(4) used to crash inside SciPy.
+
+        It must now give the same result as order=4.
+        """
+        sig = Signal(np.random.default_rng(0).standard_normal(500), 100)
+        np.testing.assert_array_equal(
+            sig.lowpass(10, order=dtype(4)).data, sig.lowpass(10, order=4).data
+        )
+
 
 class TestSecondsToSamples:
     @pytest.mark.parametrize(
