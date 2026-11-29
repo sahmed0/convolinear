@@ -767,7 +767,7 @@ class Signal:
             )
         return Signal(np.concatenate([self.data, other.data]), self.sample_rate)
 
-    def window(self, window: str = "hann") -> Signal:
+    def window(self, window: WindowName = "hann") -> Signal:
         """Apply a window function (taper) to the signal.
 
         Multiplies the signal by a window that smoothly falls to zero at both
