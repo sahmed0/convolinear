@@ -46,6 +46,16 @@ class TestFromCSV:
         with pytest.raises(ValueError, match="sample_rate"):
             Signal.from_csv(path, value_column="value")
 
+    def test_blank_value_cell_raises(self, tmp_path):
+        """A blank cell loads as NaN and is rejected at construction.
+
+        Two columns, because pandas skips a blank *line*: a single-column file
+        would never produce the NaN.
+        """
+        path = self._write_csv(tmp_path, "a,value\n0,1.0\n1,\n2,3.0\n")
+        with pytest.raises(ValueError, match="non-finite"):
+            Signal.from_csv(path, value_column="value", sample_rate=100)
+
 
 class TestFromNumpy:
     def test_from_array(self):

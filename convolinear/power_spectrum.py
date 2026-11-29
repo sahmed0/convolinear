@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import numpy.typing as npt
 
-from ._util import frozen, in_band_mask, limit_to_max_freq, top_peaks
+from ._util import frozen, in_band_mask, limit_to_max_freq, require_finite, top_peaks
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -32,7 +32,8 @@ class PowerSpectrum:
                          per Hz), same shape as ``frequencies``.
 
         Raises:
-            ValueError: if the two arrays differ in shape or are empty.
+            ValueError: if the two arrays differ in shape, are empty, or
+                contain non-finite values (NaN or inf).
         """
         freqs = frozen(frequencies)
         pwr = frozen(power)
@@ -43,6 +44,8 @@ class PowerSpectrum:
             )
         if len(freqs) == 0:
             raise ValueError("PowerSpectrum must contain at least one bin.")
+        require_finite(freqs, "PowerSpectrum frequencies")
+        require_finite(pwr, "PowerSpectrum power")
 
         self._frequencies = freqs
         self._power = pwr

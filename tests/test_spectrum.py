@@ -107,6 +107,16 @@ class TestSpectrumConstruction:
                 sample_rate=8000.0,
             )
 
+    def test_rejects_non_finite_coefficient(self):
+        coefficients = np.array([1.0 + 0j, complex(np.nan, 0.0), 0j])
+        with pytest.raises(ValueError, match="Spectrum coefficients contains 1 non-finite"):
+            Spectrum(coefficients, np.arange(3.0), n_samples=4, sample_rate=4.0)
+
+    @pytest.mark.parametrize("scale", [0.0, np.inf, np.nan])
+    def test_rejects_bad_scale(self, scale):
+        with pytest.raises(ValueError, match="scale"):
+            Spectrum(np.ones(3, dtype=complex), np.arange(3.0), 4, 4.0, scale=scale)
+
 
 class TestFFTWindowing:
     def test_no_window_matches_default(self):

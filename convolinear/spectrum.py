@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Self, cast
 import numpy as np
 import numpy.typing as npt
 
-from ._util import in_band_mask, limit_to_max_freq, top_peaks
+from ._util import in_band_mask, limit_to_max_freq, require_finite, top_peaks
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -54,8 +54,9 @@ class Spectrum:
         Raises:
             ValueError: if ``coefficients`` is not 1-D, its shape differs from
                 ``frequencies``, ``n_samples`` is not positive, the coefficient
-                count is inconsistent with ``n_samples``, or ``sample_rate`` is
-                not finite and positive.
+                count is inconsistent with ``n_samples``, either array contains
+                non-finite values (NaN or inf), or ``sample_rate`` or ``scale``
+                is not finite and positive.
         """
         coeffs = np.asarray(coefficients, dtype=np.complex128)
         if coeffs is coefficients:
@@ -80,8 +81,14 @@ class Spectrum:
             )
         if len(coeffs) == 0:
             raise ValueError("Spectrum must contain at least one bin.")
+        require_finite(coeffs, "Spectrum coefficients")
+        require_finite(freqs, "Spectrum frequencies")
         if not math.isfinite(sample_rate) or sample_rate <= 0:
             raise ValueError(f"sample_rate must be positive and finite, got {sample_rate}.")
+        resolved_scale = 2.0 / n_samples if scale is None else float(scale)
+        # A NaN, inf, zero or negative scale would corrupt every magnitude.
+        if not math.isfinite(resolved_scale) or resolved_scale <= 0:
+            raise ValueError(f"scale must be a finite positive number, got {resolved_scale}.")
 
         coeffs.flags.writeable = False
         freqs.flags.writeable = False
@@ -89,7 +96,7 @@ class Spectrum:
         self._frequencies = freqs
         self._n_samples = int(n_samples)
         self._sample_rate = float(sample_rate)
-        self._scale = 2.0 / n_samples if scale is None else float(scale)
+        self._scale = resolved_scale
 
     def __len__(self) -> int:
         return len(self._coefficients)

@@ -59,6 +59,11 @@ class TestPowerSpectrumConstruction:
         with pytest.raises(ValueError, match="at least one bin"):
             PowerSpectrum(np.array([]), np.array([]))
 
+    def test_rejects_non_finite_power(self):
+        """peak_frequency used to return the first bin for an all-NaN estimate."""
+        with pytest.raises(ValueError, match="non-finite"):
+            PowerSpectrum([1.0, 2.0, 3.0], [1.0, np.nan, 2.0])
+
     def test_frequencies_and_power_are_read_only(self):
         ps = PowerSpectrum(np.arange(3.0), np.arange(3.0))
         with pytest.raises(ValueError):

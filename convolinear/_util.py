@@ -1,13 +1,36 @@
-"""Internal helpers shared by the spectrum, power spectrum and spectrogram modules.
+"""Internal helpers shared by the signal, spectrum, power spectrum and spectrogram modules.
 
 Not re-exported from ``convolinear``.
 """
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import numpy.typing as npt
 from scipy import signal as scipy_signal
+
+
+def require_finite(values: npt.NDArray[Any], what: str, hint: str = "") -> None:
+    """Raise ``ValueError`` if ``values`` holds any NaN or inf.
+
+    Works on float and complex arrays of any dimension (``np.isfinite``
+    checks both parts of a complex value). ``what`` names the array in the
+    message; a non-empty ``hint`` is appended after it.
+    """
+    finite = np.isfinite(values)
+    if finite.all():
+        return
+    count = int(finite.size - np.count_nonzero(finite))
+    first = tuple(int(i) for i in np.argwhere(~finite)[0])
+    where = first[0] if len(first) == 1 else first
+    message = (
+        f"{what} contains {count} non-finite value(s) (NaN or inf); the first is at index {where}."
+    )
+    if hint:
+        message = f"{message} {hint}"
+    raise ValueError(message)
 
 
 def frozen(values: npt.ArrayLike) -> npt.NDArray[np.float64]:

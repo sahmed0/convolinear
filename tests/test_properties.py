@@ -79,6 +79,19 @@ def test_trim_never_returns_garbage(data, rate, start, end):
     assert len(result) >= 1
 
 
+@given(
+    signal_arrays.flatmap(lambda a: st.tuples(st.just(a), st.integers(0, len(a) - 1))),
+    st.sampled_from([np.nan, np.inf, -np.inf]),
+    rates,
+)
+def test_any_non_finite_sample_is_rejected(data_and_index, bad, rate):
+    data, index = data_and_index
+    data = data.copy()
+    data[index] = bad
+    with pytest.raises(ValueError, match="non-finite"):
+        Signal(data, rate)
+
+
 @given(signal_arrays, rates)
 def test_normalize_bounds(data, rate):
     assume(np.any(data != 0))

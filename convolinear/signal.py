@@ -13,8 +13,15 @@ import numpy.typing as npt
 from scipy import signal as scipy_signal
 from scipy.io import loadmat, wavfile
 
+from ._util import require_finite
+
 WindowName = Literal["hann", "hamming", "blackman", "bartlett"]
 ConvolveMode = Literal["full", "same", "valid"]
+
+_NON_FINITE_HINT = (
+    "NaN usually marks missing samples: drop or interpolate them first (for pandas data, "
+    "Series.dropna() or Series.interpolate()). inf usually means an overflow upstream."
+)
 
 
 @dataclass(frozen=True)
@@ -71,8 +78,9 @@ class Signal:
                          below 1 Hz - e.g. ``1 / 86400`` for daily data.
 
         Raises:
-            ValueError: if ``data`` is not 1-D, is empty, or ``sample_rate`` is
-                not finite and positive.
+            ValueError: if ``data`` is not 1-D, is empty, contains non-finite
+                values (NaN or inf), or ``sample_rate`` is not finite and
+                positive.
         """
         arr = np.asarray(data, dtype=np.float64)
         if arr is data:
@@ -87,6 +95,7 @@ class Signal:
             )
         if arr.size == 0:
             raise ValueError("Signal must contain at least one sample; got an empty array.")
+        require_finite(arr, "Signal data", _NON_FINITE_HINT)
 
         self._sample_rate = float(sample_rate)
         if not math.isfinite(self._sample_rate) or self._sample_rate <= 0:

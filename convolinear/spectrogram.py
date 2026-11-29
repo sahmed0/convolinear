@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import numpy.typing as npt
 
-from ._util import frozen, limit_to_max_freq
+from ._util import frozen, limit_to_max_freq, require_finite
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -47,6 +47,9 @@ class Spectrogram:
                 f"magnitudes must have shape (n_frequencies, n_times) = {expected}, "
                 f"got {mags.shape}"
             )
+        require_finite(freqs, "Spectrogram frequencies")
+        require_finite(frames, "Spectrogram times")
+        require_finite(mags, "Spectrogram magnitudes")
 
         self._frequencies = freqs
         self._times = frames

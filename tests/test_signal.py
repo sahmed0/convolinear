@@ -40,6 +40,30 @@ class TestSignalConstruction:
         assert sig.data[0] == pytest.approx(0.0)
 
 
+class TestNonFiniteRejected:
+    def test_message_counts_and_locates_non_finite_values(self):
+        with pytest.raises(ValueError, match="2 non-finite value\\(s\\)") as excinfo:
+            Signal(np.array([0.0, np.nan, 1.0, np.inf]), 10)
+        assert "index 1" in str(excinfo.value)
+
+    @pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+    def test_each_non_finite_kind_raises(self, bad):
+        with pytest.raises(ValueError, match="non-finite"):
+            Signal(np.array([0.0, bad, 1.0]), 10)
+
+    def test_all_nan_raises(self):
+        """An all-NaN signal used to construct silently."""
+        with pytest.raises(ValueError, match="non-finite"):
+            Signal(np.full(4, np.nan), 1.0)
+
+    # sin(0) * inf is NaN, so NumPy warns before the constructor raises.
+    @pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
+    def test_transform_producing_inf_raises(self):
+        """Transforms construct a new Signal, so they get the check too."""
+        with pytest.raises(ValueError, match="non-finite"):
+            Signal.sine(5, 1, 100).gain(np.inf)
+
+
 class TestSignalImmutability:
     def test_data_is_read_only(self):
         sig = Signal(np.zeros(4), sample_rate=4)

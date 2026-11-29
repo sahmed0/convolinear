@@ -94,6 +94,13 @@ class TestSpectrogram:
                 magnitudes=np.zeros((2, 2)),  # wrong: should be (2, 3)
             )
 
+    def test_rejects_non_finite_magnitudes(self):
+        magnitudes = np.ones((3, 4))
+        magnitudes[1, 2] = np.inf
+        with pytest.raises(ValueError, match="non-finite") as excinfo:
+            Spectrogram(np.arange(3.0), np.arange(4.0), magnitudes)
+        assert "index (1, 2)" in str(excinfo.value)
+
     def test_repr(self):
         sig = Signal.sine(1000, duration=1.0, sample_rate=8000)
         text = repr(sig.spectrogram())
