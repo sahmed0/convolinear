@@ -541,3 +541,150 @@ class TestDailyDataRegression:
         path.write_text(rows)
         sig = Signal.from_csv(str(path), value_column="value", time_column="date")
         assert sig.sample_rate == pytest.approx(1 / 86400)
+
+
+class TestTimestampValidation:
+    """Rate inference uses the mean interval and rejects gaps, for every loader."""
+
+    def test_quantised_timestamps_infer_true_rate(self):
+        """0.2.1 used the median interval: 360 Hz with ms timestamps read as 333.3 Hz."""
+        import pandas as pd
+
+        t = np.round(np.arange(3600) / 360, 3)
+        sig = Signal.from_pandas(pd.Series(np.sin(2 * np.pi * 10 * t), index=t))
+        assert sig.sample_rate == pytest.approx(360, rel=1e-4)
+        assert sig.fft().peak_frequency == pytest.approx(10, abs=0.1)
+
+    def test_quantised_timestamps_from_csv(self, tmp_path):
+        import pandas as pd
+
+        t = np.round(np.arange(3600) / 360, 3)
+        path = tmp_path / "quantised.csv"
+        pd.DataFrame({"t": t, "value": np.sin(2 * np.pi * 10 * t)}).to_csv(path, index=False)
+        sig = Signal.from_csv(str(path), value_column="value", time_column="t")
+        assert sig.sample_rate == pytest.approx(360, rel=1e-4)
+
+    def test_gap_in_daily_index_raises(self):
+        """0.2.1 absorbed the 7-day hole and compressed the time axis silently."""
+        import pandas as pd
+
+        index = pd.DatetimeIndex(
+            ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-10", "2024-01-11"]
+        )
+        with pytest.raises(ValueError, match="not uniformly spaced") as excinfo:
+            Signal.from_pandas(pd.Series(np.arange(5.0), index=index))
+        assert "4 of 4 intervals" in str(excinfo.value)
+        assert "rows 2 and 3" in str(excinfo.value)
+
+    def test_one_missing_sample_in_100_raises(self):
+        import pandas as pd
+
+        index = np.delete(np.arange(100.0), 50)
+        with pytest.raises(ValueError, match="not uniformly spaced") as excinfo:
+            Signal.from_pandas(pd.Series(np.zeros(99), index=index))
+        assert "1 of 98 intervals" in str(excinfo.value)
+        assert "rows 49 and 50" in str(excinfo.value)
+
+    def test_business_days_raise_and_explicit_rate_loads(self):
+        import pandas as pd
+
+        series = pd.Series(np.arange(20.0), index=pd.bdate_range("2024-01-01", periods=20))
+        with pytest.raises(ValueError, match="not uniformly spaced") as excinfo:
+            Signal.from_pandas(series)
+        assert "sample_rate explicitly" in str(excinfo.value)
+        sig = Signal.from_pandas(series, sample_rate=1 / 86400)
+        assert sig.sample_rate == 1 / 86400
+
+    def test_monthly_index_loads(self):
+        """Months vary from 28 to 31 days, well within 50% of the mean interval."""
+        import pandas as pd
+
+        index = pd.date_range("2000-01-01", periods=24, freq="MS")
+        sig = Signal.from_pandas(pd.Series(np.arange(24.0), index=index))
+        assert sig.sample_rate == pytest.approx(1 / (30.44 * 86400), rel=0.01)
+
+    def test_reversed_numeric_index_raises(self):
+        """0.2.1 raised 'Sample rate must be a finite positive number, got -1.0.'"""
+        import pandas as pd
+
+        series = pd.Series([1.0, 2.0, 3.0, 4.0], index=[3.0, 2.0, 1.0, 0.0])
+        with pytest.raises(ValueError, match="increasing"):
+            Signal.from_pandas(series)
+
+    def test_unsorted_datetime_index_raises(self):
+        """0.2.1 did not check DatetimeIndex ordering at all."""
+        import pandas as pd
+
+        index = pd.DatetimeIndex(["2024-01-01", "2024-01-03", "2024-01-02", "2024-01-04"])
+        with pytest.raises(ValueError, match="increasing"):
+            Signal.from_pandas(pd.Series(np.arange(4.0), index=index))
+
+    def test_duplicate_timestamps_raise(self):
+        import pandas as pd
+
+        index = pd.DatetimeIndex(["2024-01-01", "2024-01-02", "2024-01-02", "2024-01-03"])
+        with pytest.raises(ValueError, match="increasing"):
+            Signal.from_pandas(pd.Series(np.arange(4.0), index=index))
+
+    def test_blank_datetime_cell_raises(self, tmp_path):
+        path = tmp_path / "gappy.csv"
+        path.write_text("ts,value\n2024-01-01,1.0\n,2.0\n2024-01-03,3.0\n2024-01-04,4.0\n")
+        with pytest.raises(ValueError, match="missing values"):
+            Signal.from_csv(str(path), value_column="value", time_column="ts")
+
+    def test_header_only_csv_raises_value_error(self, tmp_path):
+        """0.2.1 raised IndexError from times.iloc[0] on an empty frame."""
+        path = tmp_path / "empty.csv"
+        path.write_text("t,value\n")
+        with pytest.raises(ValueError, match="at least 2 rows"):
+            Signal.from_csv(str(path), value_column="value", time_column="t")
+
+    @pytest.mark.parametrize("n_rows", [0, 1])
+    def test_short_index_raises_at_least_2_rows(self, n_rows):
+        import pandas as pd
+
+        numeric = pd.Series(np.zeros(n_rows), index=np.arange(n_rows, dtype=np.float64))
+        dated = pd.Series(np.zeros(n_rows), index=pd.date_range("2024-01-01", periods=n_rows))
+        for series in (numeric, dated):
+            with pytest.raises(ValueError, match="at least 2 rows"):
+                Signal.from_pandas(series)
+
+
+class TestRateFromElapsed:
+    @pytest.mark.parametrize("elapsed", [[], [0.0]])
+    def test_fewer_than_2_rows_raise(self, elapsed):
+        from convolinear._util import rate_from_elapsed
+
+        with pytest.raises(ValueError, match="at least 2 rows"):
+            rate_from_elapsed(np.array(elapsed))
+
+    def test_uniform_input_returns_exact_rate(self):
+        from convolinear._util import rate_from_elapsed
+
+        assert rate_from_elapsed(np.array([0.0, 0.01, 0.02, 0.03])) == 100.0
+        assert rate_from_elapsed(np.arange(30) * 86400.0) == 1 / 86400
+
+    def test_three_rows_with_a_missing_sample_do_not_raise(self):
+        """With only 3 rows, a missing sample can't be told apart from jitter, so this loads."""
+        from convolinear._util import rate_from_elapsed
+
+        assert rate_from_elapsed(np.array([0.0, 1.0, 3.0])) == pytest.approx(2 / 3)
+
+    def test_interval_exactly_50_percent_from_mean_is_accepted(self):
+        """Intervals of 1 s and 3 s are exactly 50% away from the 2 s mean; only more raises."""
+        from convolinear._util import rate_from_elapsed
+
+        assert rate_from_elapsed(np.array([0.0, 1.0, 4.0])) == 0.5
+
+    def test_reports_worst_interval_not_first(self):
+        """A gap raises the mean so much that every interval fails the check.
+
+        The error should still point at the gap.
+        """
+        from convolinear._util import rate_from_elapsed
+
+        with pytest.raises(ValueError, match="not uniformly spaced") as excinfo:
+            rate_from_elapsed(np.array([0.0, 1.0, 2.0, 9.0, 10.0]))
+        assert "4 of 4 intervals" in str(excinfo.value)
+        assert "rows 2 and 3" in str(excinfo.value)
+        assert "The largest irregularity is 7 s" in str(excinfo.value)

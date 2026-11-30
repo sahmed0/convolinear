@@ -48,6 +48,54 @@ def seconds_to_samples(seconds: float, sample_rate: float) -> int:
     return math.floor(exact)
 
 
+def rate_from_elapsed(elapsed: npt.NDArray[np.float64]) -> float:
+    """Infer a sample rate in Hz from timestamps, rejecting non-uniform spacing.
+
+    ``elapsed`` holds the timestamps in seconds, in row order, relative to any
+    origin. The rate is the mean rate ``(n - 1) / (last - first)``, which stays
+    exact when timestamps are quantised: 360 Hz data with millisecond
+    timestamps has intervals of 3, 3, 2, 3, ... ms, and the typical (most
+    common) interval of 3 ms would give 333.3 Hz.
+
+    An interval that differs from the mean by more than 50% is a
+    missing or extra sample, not jitter, so it raises. The offending interval
+    reported is the *worst* one, not the first: a gap inflates the mean enough
+    that ordinary intervals can also cross the threshold.
+    """
+    n = len(elapsed)
+    if n < 2:
+        raise ValueError("Need at least 2 rows to infer sample rate.")
+    if not np.isfinite(elapsed).all():
+        raise ValueError(
+            "Timestamps contain missing values (NaT or NaN). Drop those rows before loading, "
+            "or pass sample_rate explicitly."
+        )
+    intervals = np.diff(elapsed)
+    if np.any(intervals <= 0):
+        raise ValueError(
+            "Timestamps must be strictly increasing. Sort the data by time and drop duplicate "
+            "timestamps before loading."
+        )
+    span = float(elapsed[-1] - elapsed[0])
+    mean = span / (n - 1)
+    deviation = np.abs(intervals - mean)
+    bad = deviation > 0.5 * mean
+    if bad.any():
+        worst = int(np.argmax(deviation))
+        raise ValueError(
+            f"Timestamps are not uniformly spaced: {int(bad.sum())} of {len(intervals)} "
+            f"intervals differ from the mean interval ({mean:g} s) by more than 50%. "
+            f"The largest irregularity is {float(intervals[worst]):g} s, between rows {worst} "
+            f"and {worst + 1}. This usually means missing or extra samples, and spectral "
+            "results computed on such data would be wrong. Resample onto a uniform grid first "
+            "(e.g. pandas' DataFrame.resample(...).interpolate()), or pass sample_rate "
+            "explicitly if the rows are uniform in some other sense (e.g. trading days)."
+        )
+    # Don't round the rate: daily data has a true rate of 1/86400 Hz, which
+    # rounding would turn into 0.
+    return (n - 1) / span
+
+
 def frozen(values: npt.ArrayLike) -> npt.NDArray[np.float64]:
     """Return a read-only float64 copy of ``values`` (never aliases the input)."""
     arr = np.asarray(values, dtype=np.float64)

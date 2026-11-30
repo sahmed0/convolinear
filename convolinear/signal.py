@@ -13,7 +13,7 @@ import numpy.typing as npt
 from scipy import signal as scipy_signal
 from scipy.io import loadmat, wavfile
 
-from ._util import require_finite, seconds_to_samples
+from ._util import rate_from_elapsed, require_finite, seconds_to_samples
 
 WindowName = Literal["hann", "hamming", "blackman", "bartlett"]
 ConvolveMode = Literal["full", "same", "valid"]
@@ -184,6 +184,9 @@ class Signal:
             )
 
         times = df[time_column]
+        # Check the length first: times.iloc[0] below fails on an empty frame.
+        if len(times) < 2:
+            raise ValueError("Need at least 2 rows to infer sample rate.")
 
         # Handle datetime strings by converting to seconds since the first sample.
         # NOTE: Check for object/string dtypes rather than using np.issubdtype, which
@@ -195,24 +198,7 @@ class Signal:
         else:
             elapsed = times - times.iloc[0]
 
-        elapsed_arr = elapsed.to_numpy(dtype=np.float64)
-
-        if len(elapsed_arr) < 2:
-            raise ValueError("Need at least 2 rows to infer sample rate.")
-
-        # Infer sample rate from the median interval between samples.
-        # Using the median (rather than start/end) is more robust to gaps or
-        # jitter in sensor logs.
-        intervals = np.diff(elapsed_arr)
-        if np.any(intervals <= 0):
-            raise ValueError(
-                "Timestamps must be strictly increasing. Sort the data by time before loading."
-            )
-
-        median_interval = float(np.median(intervals))
-        # Return the raw float rate (no rounding): daily data, for example,
-        # has a true rate of 1/86400 Hz that rounding would collapse to zero.
-        return 1.0 / median_interval
+        return rate_from_elapsed(np.asarray(elapsed, dtype=np.float64))
 
     @classmethod
     def from_csv(
@@ -228,6 +214,11 @@ class Signal:
         You must provide either a ``time_column`` (and the sample rate will be
         inferred from it) or an explicit ``sample_rate``. If you provide both,
         the explicit ``sample_rate`` takes precedence.
+
+        When the rate is inferred, it is the mean rate ``(rows - 1) / (last - first)``,
+        so the timestamps must be uniformly spaced. Jitter and timestamp rounding are
+        fine, but an interval that differs from the mean by more than 50% (a missing
+        or extra sample) raises ``ValueError``. Pass ``sample_rate`` to skip inference.
 
         Args:
             path:           Path to the CSV file.
@@ -251,6 +242,13 @@ class Signal:
 
             # CSV with ISO datetime timestamps
             Signal.from_csv("log.csv", value_column="temp", time_column="timestamp")
+
+        Raises:
+            ValueError: if a column is not found, neither ``time_column`` nor
+                ``sample_rate`` is given, the values contain NaN or inf, or the
+                rate is inferred and the timestamps are fewer than 2 rows, contain
+                missing values, are not strictly increasing, or are not uniformly
+                spaced.
         """
         try:
             import pandas as pd
@@ -285,6 +283,11 @@ class Signal:
         inferred from it) or an explicit ``sample_rate``. If you provide both,
         the explicit ``sample_rate`` takes precedence.
 
+        When the rate is inferred, it is the mean rate ``(rows - 1) / (last - first)``,
+        so the timestamps must be uniformly spaced. Jitter and timestamp rounding are
+        fine, but an interval that differs from the mean by more than 50% (a missing
+        or extra sample) raises ``ValueError``. Pass ``sample_rate`` to skip inference.
+
         Args:
             path:           Path to the parquet file.
             value_column:   Name of the column containing the signal values.
@@ -307,6 +310,13 @@ class Signal:
 
             # Parquet with ISO datetime timestamps
             Signal.from_parquet("log.parquet", value_column="temp", time_column="timestamp")
+
+        Raises:
+            ValueError: if a column is not found, neither ``time_column`` nor
+                ``sample_rate`` is given, the values contain NaN or inf, or the
+                rate is inferred and the timestamps are fewer than 2 rows, contain
+                missing values, are not strictly increasing, or are not uniformly
+                spaced.
         """
         try:
             import pandas as pd
@@ -399,6 +409,11 @@ class Signal:
         representing seconds, the sample rate will be inferred automatically.
         An explicit ``sample_rate`` always takes precedence.
 
+        When the rate is inferred, it is the mean rate ``(rows - 1) / (last - first)``,
+        so the timestamps must be uniformly spaced. Jitter and timestamp rounding are
+        fine, but an interval that differs from the mean by more than 50% (a missing
+        or extra sample) raises ``ValueError``. Pass ``sample_rate`` to skip inference.
+
         Args:
             series_or_df: A ``pandas.Series`` or ``pandas.DataFrame``.
             sample_rate:  Samples per second (a float; fractional and sub-1 Hz
@@ -417,6 +432,12 @@ class Signal:
 
             # With a DatetimeIndex - sample rate inferred automatically
             Signal.from_pandas(df["voltage"])
+
+        Raises:
+            ValueError: if ``column`` is missing or not found, the values contain
+                NaN or inf, the index cannot give a rate, or the rate is inferred
+                and the index has fewer than 2 rows, contains missing values, is
+                not strictly increasing, or is not uniformly spaced.
         """
         try:
             import pandas as pd
@@ -449,17 +470,19 @@ class Signal:
 
         # Try to infer sample rate from the index
         index = series.index
+        # The DatetimeIndex and numeric branches below both check the length first,
+        # because index[0] and values[0] fail on an empty index.
         if isinstance(index, pd.DatetimeIndex):
             if len(index) < 2:
                 raise ValueError("Need at least 2 rows to infer sample rate.")
-            intervals = pd.Series(index).diff().dropna().dt.total_seconds()
-            return cls(data, 1.0 / float(intervals.median()))
+            elapsed = (index - index[0]).total_seconds().to_numpy(dtype=np.float64)
+            return cls(data, rate_from_elapsed(elapsed))
 
         if pd.api.types.is_numeric_dtype(index):
             if len(index) < 2:
                 raise ValueError("Need at least 2 rows to infer sample rate.")
-            interval_arr = np.diff(index.to_numpy(dtype=np.float64))
-            return cls(data, 1.0 / float(np.median(interval_arr)))
+            values = index.to_numpy(dtype=np.float64)
+            return cls(data, rate_from_elapsed(values - values[0]))
 
         raise ValueError(
             "Could not infer sample rate from index. Please provide an explicit 'sample_rate'."

@@ -60,11 +60,13 @@ span several decades.
 Loading a dated series infers the rate for you, with no rounding:
 
 ```python
-sig = Signal.from_csv("prices.csv", value_column="close", time_column="date")
+sig = Signal.from_csv("temperatures.csv", value_column="temp", time_column="date")
 print(sig.sample_rate)  # ~1.1574074074074073e-05 for daily rows
 ```
 
 `Signal.from_pandas(df)` does the same for a `DatetimeIndex`. Note the inferred rate is the raw
-`1 / median_interval` and generally won't be an exact round number, so compare it with
-`pytest.approx` rather than `==`. One consequence worth knowing: `to_wav()` rejects fractional
+mean rate, `(rows - 1) / (last - first)`, and generally won't be an exact round number, so compare
+it with `pytest.approx` rather than `==`. The timestamps must be uniformly spaced: a gap (say, a
+missing day) raises `ValueError` rather than silently compressing the time axis. Fill the gap first,
+or pass `sample_rate` explicitly. One consequence worth knowing: `to_wav()` rejects fractional
 rates outright, since WAV headers cannot represent them.
