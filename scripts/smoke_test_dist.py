@@ -165,6 +165,7 @@ cases = [
     ("Spectrum.plot", lambda: sig.fft().plot()),
     ("PowerSpectrum.plot", lambda: sig.psd().plot()),
     ("Spectrogram.plot", lambda: sig.spectrogram().plot()),
+    ("Correlation.plot", lambda: sig.correlate(sig).plot()),
     ("Signal.to_dataframe", lambda: sig.to_dataframe()),
     ("Signal.from_pandas", lambda: Signal.from_pandas(object())),
     ("Signal.from_csv", lambda: Signal.from_csv("nonexistent.csv", value_column="v")),
@@ -195,6 +196,7 @@ assert sig.plot() is not None
 assert sig.fft().plot() is not None
 assert sig.psd().plot() is not None
 assert sig.spectrogram().plot() is not None
+assert sig.correlate(sig).plot() is not None
 
 # The plot extra must not have dragged in the others.
 for mod in ("pandas", "soundfile"):

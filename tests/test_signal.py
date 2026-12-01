@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from scipy import signal as scipy_signal
 
-from convolinear import Signal
+from convolinear import Correlation, Signal
 from convolinear._util import seconds_to_samples
 
 
@@ -813,10 +813,12 @@ class TestConvolve:
 class TestCorrelate:
     """Tests for Signal.correlate() and Signal.time_delay()."""
 
-    def test_correlate_returns_signal(self):
+    def test_correlate_returns_correlation(self):
         a = Signal(np.array([1.0, 2.0, 3.0]), sample_rate=3)
         b = Signal(np.array([0.0, 1.0, 0.5]), sample_rate=3)
-        assert isinstance(a.correlate(b), Signal)
+        corr = a.correlate(b)
+        assert isinstance(corr, Correlation)
+        assert corr.sample_rate == 3.0
 
     def test_correlate_full_length(self):
         a = Signal(np.ones(5), sample_rate=5)
@@ -829,8 +831,32 @@ class TestCorrelate:
         a = Signal(np.array([1.0, 2.0, 3.0, 4.0]), sample_rate=4)
         b = Signal(np.array([0.0, 1.0, 0.5]), sample_rate=4)
         np.testing.assert_array_almost_equal(
-            a.correlate(b).data, sp_correlate(a.data, b.data, mode="full")
+            a.correlate(b).values, sp_correlate(a.data, b.data, mode="full")
         )
+
+    @pytest.mark.parametrize("mode", ["full", "same", "valid"])
+    @pytest.mark.parametrize("n_other", [50, 51])
+    @pytest.mark.parametrize("n_self", [101, 100])
+    def test_lags_are_correct_in_every_mode(self, n_self, n_other, mode):
+        """Every value sits at its true lag, so a copy delayed by 10 samples peaks at +10.
+
+        The expected lags are worked out from the full correlation, not taken from
+        scipy.signal.correlation_lags. That function is one sample too high in
+        "same" mode when len(self) is odd and len(other) is even, so a 101-sample
+        signal correlated with a 50-sample one would peak at 11 samples, not 10.
+        """
+        sr = 1000
+        base = np.random.default_rng(0).standard_normal(101)
+        a = Signal(np.concatenate([np.zeros(10), base[: n_self - 10]]), sr)
+        b = Signal(base[:n_other], sr)
+        corr = a.correlate(b, mode=mode)
+        np.testing.assert_array_equal(
+            corr.values, scipy_signal.correlate(a.data, b.data, mode=mode)
+        )
+        full = scipy_signal.correlate(a.data, b.data, mode="full")
+        for lag, value in zip(corr.lags, corr.values, strict=True):
+            assert value == full[round(lag * sr) + n_other - 1]
+        assert corr.peak_lag == 10 / sr
 
     def test_time_delay_positive_when_self_lags(self):
         sr = 1000

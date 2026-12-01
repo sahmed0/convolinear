@@ -63,8 +63,8 @@ quiet = receive(QUIET_AMPLITUDE)
 
 # --- Process the data --------------------------------------------------------
 
-compressed = Signal(quiet.correlate(ref).data[len(ref) - 1 :], SR).normalize()
-estimate = quiet.time_delay(ref)
+corr = quiet.correlate(ref)
+estimate = corr.peak_lag
 
 # --- Render ------------------------------------------------------------------
 
@@ -92,12 +92,14 @@ for ax in (ax_loud, ax_quiet):
 ax_quiet.set_ylabel("")
 ax_quiet.tick_params(labelleft=False)
 
-compressed.plot(ax=ax_corr, ylabel="Correlation")
+# Normalised for display only, so the peak sits at 1.0 whatever the echo level.
+ax_corr.plot(corr.lags, corr.values / corr.peak_value, color="#1b3a6b", linewidth=0.7)
+ax_corr.set(xlabel="Lag (s)", ylabel="Correlation (normalised)")
+ax_corr.grid(True, alpha=0.3)
 ax_corr.set_title(
     "received.correlate(ref)  -  pulse compression locks the arrival time at "
     f"{snr_db(QUIET_AMPLITUDE):.0f} dB SNR"
 )
-ax_corr.lines[0].set(color="#1b3a6b", linewidth=0.7)
 ax_corr.set_xlim(*ax_loud.get_xlim())
 ax_corr.set_ylim(-0.75, 1.35)
 

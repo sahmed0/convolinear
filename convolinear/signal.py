@@ -14,6 +14,7 @@ from scipy import signal as scipy_signal
 from scipy.io import loadmat, wavfile
 
 from ._util import rate_from_elapsed, require_finite, seconds_to_samples
+from .correlation import Correlation
 
 WindowName = Literal["hann", "hamming", "blackman", "bartlett"]
 ConvolveMode = Literal["full", "same", "valid"]
@@ -1051,13 +1052,22 @@ class Signal:
         result = scipy_signal.fftconvolve(self.data, kernel, mode=mode)
         return Signal(np.asarray(result), self.sample_rate)
 
-    def correlate(self, other: Signal | npt.ArrayLike, mode: ConvolveMode = "full") -> Signal:
+    def correlate(self, other: Signal | npt.ArrayLike, mode: ConvolveMode = "full") -> Correlation:
         """Cross-correlate this signal with another signal or array.
 
         Cross-correlation measures how similar two signals are as one is slid
-        past the other. The result is indexed by lag; its peak indicates the
-        shift at which the two align best. For the lag itself in seconds, use
-        :meth:`time_delay`.
+        past the other. The result is a :class:`Correlation` whose ``lags``
+        axis is in seconds, so you can read the delay at the peak directly. In
+        ``"full"`` mode the first value is at a negative lag, not lag 0. A
+        **positive** lag means this signal is delayed relative
+        to ``other`` (its features arrive later); a negative lag means it
+        arrives earlier.
+
+        Example::
+
+            corr = received.correlate(sent)
+            corr.peak_lag    # delay of received relative to sent, in seconds
+            corr.plot()
 
         Args:
             other: Another Signal (same sample rate) or a 1-D array.
@@ -1066,12 +1076,24 @@ class Signal:
                    ``"valid"``). Defaults to ``"full"``.
 
         Returns:
-            A Signal holding the cross-correlation values, sharing this
+            A Correlation holding the lag axis, the correlation values and this
             signal's sample rate.
+
+        Raises:
+            ValueError: if ``other`` is a Signal with a different sample rate,
+                or is not 1-D.
         """
         other_data = self._coerce_other(other, "correlate")
-        result = scipy_signal.correlate(self.data, other_data, mode=mode)
-        return Signal(np.asarray(result), self.sample_rate)
+        values = scipy_signal.correlate(self.data, other_data, mode=mode)
+        if mode == "same":
+            # scipy.signal.correlation_lags is one sample off in "same" mode when
+            # len(self) is odd and len(other) is even. Work the lags out directly
+            # instead: scipy.signal.correlate's "same" output always starts at
+            # lag -(len(other) // 2).
+            lags = np.arange(len(self.data)) - len(other_data) // 2
+        else:
+            lags = scipy_signal.correlation_lags(len(self.data), len(other_data), mode=mode)
+        return Correlation(lags / self.sample_rate, values, self.sample_rate)
 
     def time_delay(self, other: Signal | npt.ArrayLike) -> float:
         """Estimate the time delay (in seconds) between this signal and ``other``.

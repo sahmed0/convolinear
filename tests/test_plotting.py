@@ -95,3 +95,20 @@ class TestPowerSpectrumPlot:
         line = ax.lines[0]
         np.testing.assert_allclose(line.get_xdata(), psd.frequencies[keep])
         np.testing.assert_allclose(line.get_ydata(), psd.power[keep])
+
+
+class TestCorrelationPlot:
+    def test_draws_on_supplied_axes(self):
+        corr = Signal.noise(0.1, 1000, seed=0).correlate(Signal.noise(0.05, 1000, seed=1))
+        _, ax = plt.subplots()
+        assert corr.plot(ax=ax) is ax
+
+    def test_line_is_values_against_lags(self):
+        corr = Signal.noise(0.1, 1000, seed=0).correlate(Signal.noise(0.05, 1000, seed=1))
+        line = corr.plot().lines[0]
+        np.testing.assert_array_equal(line.get_xdata(), corr.lags)
+        np.testing.assert_array_equal(line.get_ydata(), corr.values)
+
+    def test_default_xlabel_is_lag(self):
+        sig = Signal.noise(0.1, 1000, seed=0)
+        assert sig.correlate(sig).plot().get_xlabel() == "Lag (s)"

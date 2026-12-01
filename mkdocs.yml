@@ -27,6 +27,7 @@ nav:
       - Spectrum: api/spectrum.md
       - PowerSpectrum: api/power_spectrum.md
       - Spectrogram: api/spectrogram.md
+      - Correlation: api/correlation.md
   - Examples:
       - "ECG: heart rate from raw samples": examples/ecg_heart_rate.ipynb
       - "Daily data: finding slow cycles": examples/daily_cycles.md

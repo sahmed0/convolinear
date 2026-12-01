@@ -94,7 +94,7 @@ voice = raw.highpass(80).bandpass(300, 3400).normalize()
 full = raw.lowpass(8000).normalize()
 ```
 
-### The four types
+### The five types
 
 | Type | Domain | Produced by |
 |------|--------|-------------|
@@ -102,6 +102,7 @@ full = raw.lowpass(8000).normalize()
 | [`Spectrum`](api/spectrum.md) | Frequency (Hz x complex coefficient) | `Signal.fft()` |
 | [`PowerSpectrum`](api/power_spectrum.md) | Frequency (Hz x power density) | `Signal.psd()` |
 | [`Spectrogram`](api/spectrogram.md) | Time-frequency (Hz x time x magnitude) | `Signal.spectrogram()` |
+| [`Correlation`](api/correlation.md) | Lag (seconds x correlation) | `Signal.correlate()` |
 
 A `Spectrum` holds the raw complex FFT coefficients, so it inverts losslessly:
 `sig.fft().to_signal()` returns `sig`. Magnitude, phase and power are derived views over those

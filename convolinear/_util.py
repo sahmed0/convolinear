@@ -1,4 +1,4 @@
-"""Internal helpers shared by the signal, spectrum, power spectrum and spectrogram modules.
+"""Internal helpers shared by the signal, spectral and correlation modules.
 
 Not re-exported from ``convolinear``.
 """
