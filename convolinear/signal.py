@@ -1098,7 +1098,11 @@ class Signal:
     def time_delay(self, other: Signal | npt.ArrayLike) -> float:
         """Estimate the time delay (in seconds) between this signal and ``other``.
 
-        Finds the lag of the cross-correlation peak and converts it to seconds.
+        Returns the lag of the largest *absolute* cross-correlation, so a
+        polarity-inverted copy (a common echo) still gives the right delay.
+        Read the polarity from ``correlate(other).peak_value``: negative means
+        inverted. This is exactly ``self.correlate(other).peak_lag``.
+
         A **positive** result means this signal is delayed relative to
         ``other`` (its features arrive later); a negative result means it
         arrives earlier.
@@ -1112,11 +1116,7 @@ class Signal:
             ValueError: if ``other`` is a Signal with a different sample rate,
                 or is not 1-D.
         """
-        other_data = self._coerce_other(other, "time_delay")
-        corr = scipy_signal.correlate(self.data, other_data, mode="full")
-        lags = scipy_signal.correlation_lags(len(self.data), len(other_data), mode="full")
-        lag = int(lags[np.argmax(corr)])
-        return lag / self.sample_rate
+        return self.correlate(other).peak_lag
 
     def find_peaks(
         self,

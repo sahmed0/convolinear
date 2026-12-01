@@ -858,6 +858,17 @@ class TestCorrelate:
             assert value == full[round(lag * sr) + n_other - 1]
         assert corr.peak_lag == 10 / sr
 
+    def test_time_delay_survives_polarity_inversion(self):
+        """An inverted echo still gives the right delay.
+
+        0.2.1 took the plain maximum of the correlation and returned 0.339 s
+        for this input.
+        """
+        a = Signal(np.random.default_rng(0).standard_normal(1000), 1000)
+        b = Signal(-np.concatenate([np.zeros(100), a.data[:-100]]), 1000)
+        assert b.time_delay(a) == pytest.approx(0.1)
+        assert b.correlate(a).peak_value < 0
+
     def test_time_delay_positive_when_self_lags(self):
         sr = 1000
         rng = np.random.default_rng(0)
