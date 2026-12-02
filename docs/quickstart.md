@@ -53,7 +53,7 @@ them - fewer if the spectrum has fewer qualifying peaks. Pass `min_prominence=` 
 ## 3. Filter in the frequency domain and come back
 
 `Signal.fft()` stores the raw complex coefficients, so a `Spectrum` inverts exactly.
-`in_range` zeroes everything outside the band and keeps the axis full length, which makes it an
+`band_limit` zeroes everything outside the band and keeps the axis full length, which makes it an
 ideal brick-wall filter:
 
 ```python
@@ -66,7 +66,7 @@ two_tone = Signal.sine(100, 1.0, 4000) + Signal.sine(1200, 1.0, 4000)
 np.testing.assert_allclose(two_tone.fft().to_signal().data, two_tone.data, atol=1e-12)
 
 # Keep only the low tone, then return to the time domain
-low_only = two_tone.fft().in_range(0, 500).to_signal()
+low_only = two_tone.fft().band_limit(0, 500).to_signal()
 print(f"{low_only.fft().peak_frequency:.0f} Hz")  # 100 Hz
 ```
 

@@ -102,7 +102,7 @@ class PowerSpectrum:
     def in_range(self, low: float, high: float) -> PowerSpectrum:
         """Return the sub-band ``[low, high]`` Hz as a new PowerSpectrum.
 
-        Unlike :meth:`Spectrum.in_range`, this is a plain subset: the returned
+        Unlike :meth:`Spectrum.band_limit`, this is a plain subset: the returned
         estimate keeps only the in-band bins (a PSD carries no phase and is not
         invertible, so there is no reason to preserve the full axis).
 

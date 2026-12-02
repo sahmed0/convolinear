@@ -1,4 +1,4 @@
-"""Tests for the Spectrum class (FFT results, to_signal, in_range, top_n, peaks)."""
+"""Tests for the Spectrum class (FFT results, to_signal, band_limit, top_n, peaks)."""
 
 import itertools
 
@@ -32,10 +32,10 @@ class TestFFT:
 
 
 class TestSpectrum:
-    def test_in_range(self):
+    def test_band_limit(self):
         sig = Signal.sine(440, duration=1.0, sample_rate=8000)
         spec = sig.fft()
-        sub = spec.in_range(100, 1000)
+        sub = spec.band_limit(100, 1000)
 
         assert len(sub) == len(spec)
         np.testing.assert_array_equal(sub.frequencies, spec.frequencies)
@@ -44,17 +44,17 @@ class TestSpectrum:
         in_band = ~out_of_band
         assert np.any(sub.magnitudes[in_band] > 0.0)
 
-    def test_in_range_rejects_low_above_high(self):
+    def test_band_limit_rejects_low_above_high(self):
         spec = Signal.sine(440, duration=1.0, sample_rate=8000).fft()
         with pytest.raises(ValueError, match="must not exceed"):
-            spec.in_range(1000, 100)
+            spec.band_limit(1000, 100)
 
-    def test_in_range_empty_band_raises(self):
+    def test_band_limit_empty_band_raises(self):
         # 8000 samples at 8000 Hz -> 1 Hz bin spacing; nothing sits between
         # two adjacent integer bins.
         spec = Signal.sine(440, duration=1.0, sample_rate=8000).fft()
         with pytest.raises(ValueError, match="No frequency bins"):
-            spec.in_range(100.2, 100.8)
+            spec.band_limit(100.2, 100.8)
 
 
 class TestTopN:
@@ -218,12 +218,12 @@ class TestDerivedProperties:
         np.testing.assert_allclose(spec.power, spec.magnitudes**2)
 
 
-class TestInRangeBrickWall:
+class TestBandLimitBrickWall:
     def test_acts_as_bandpass_filter(self):
         t = np.arange(8000) / 8000
         two_tone = np.sin(2 * np.pi * 200 * t) + np.sin(2 * np.pi * 1500 * t)
         spec = Signal(two_tone, sample_rate=8000).fft()
-        filtered = spec.in_range(100, 400).to_signal()
+        filtered = spec.band_limit(100, 400).to_signal()
         # Only the 200 Hz tone survives.
         assert filtered.fft().peak_frequency == pytest.approx(200, abs=2)
         # The 1500 Hz bin is gone.
@@ -233,10 +233,14 @@ class TestInRangeBrickWall:
 
     def test_keeps_full_length_and_zeroes_out_of_band(self):
         spec = Signal.sine(440, duration=1.0, sample_rate=8000).fft()
-        sub = spec.in_range(100, 1000)
+        sub = spec.band_limit(100, 1000)
         assert len(sub) == len(spec)
         out_of_band = (sub.frequencies < 100) | (sub.frequencies > 1000)
         assert np.all(sub.magnitudes[out_of_band] == 0.0)
+
+    def test_in_range_alias_is_gone(self):
+        """No alias exists for Spectrum.in_range after rename to band_limit."""
+        assert not hasattr(Spectrum, "in_range")
 
 
 class TestFromMagnitudes:

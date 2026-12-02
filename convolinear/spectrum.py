@@ -181,12 +181,13 @@ class Spectrum:
         """
         return top_peaks(self._frequencies, self.magnitudes, n, min_prominence)
 
-    def in_range(self, low: float, high: float) -> Spectrum:
-        """Zero every bin outside [low, high] Hz (an ideal brick-wall selection).
+    def band_limit(self, low: float, high: float) -> Spectrum:
+        """Zero every bin outside [low, high] Hz, like an ideal brick-wall filter.
 
         The returned Spectrum keeps the full frequency axis and bin count, so it
-        remains a complete, invertible rfft: ``in_range(...).to_signal()`` is the
-        signal with all out-of-band content removed.
+        remains a complete, invertible rfft: ``band_limit(...).to_signal()`` is
+        the signal with all out-of-band content removed. This differs from
+        :meth:`PowerSpectrum.in_range`, which returns only the in-band subset.
 
         Note that :meth:`top_n` on a brick-walled spectrum can report a bin at
         the very edge of the retained band as a peak (the sharp cut creates a

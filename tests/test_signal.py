@@ -228,8 +228,8 @@ class TestFiltering:
         filtered_spectrum = filtered.fft()
 
         # Find magnitudes near 3000 Hz
-        orig_high = original_spectrum.in_range(2900, 3100).peak_magnitude
-        filt_high = filtered_spectrum.in_range(2900, 3100).peak_magnitude
+        orig_high = original_spectrum.band_limit(2900, 3100).peak_magnitude
+        filt_high = filtered_spectrum.band_limit(2900, 3100).peak_magnitude
         assert filt_high < orig_high * 0.1  # at least 10x attenuation
 
     def test_cutoff_out_of_range_raises(self):
@@ -358,8 +358,8 @@ class TestHighpass:
         mixed = np.sin(2 * np.pi * 100 * t) + np.sin(2 * np.pi * 3000 * t)
         sig = Signal(mixed, sample_rate=8000)
         filtered = sig.highpass(cutoff=500)
-        orig_low = sig.fft().in_range(50, 150).peak_magnitude
-        filt_low = filtered.fft().in_range(50, 150).peak_magnitude
+        orig_low = sig.fft().band_limit(50, 150).peak_magnitude
+        filt_low = filtered.fft().band_limit(50, 150).peak_magnitude
         assert filt_low < orig_low * 0.1  # at least 10x attenuation
 
     def test_cutoff_out_of_range_raises(self):
@@ -678,8 +678,8 @@ class TestBandstop:
         mixed = np.sin(2 * np.pi * 200 * t) + np.sin(2 * np.pi * 1000 * t)
         sig = Signal(mixed, sample_rate=8000)
         filtered = sig.bandstop(900, 1100)
-        orig_mag = sig.fft().in_range(950, 1050).peak_magnitude
-        filt_mag = filtered.fft().in_range(950, 1050).peak_magnitude
+        orig_mag = sig.fft().band_limit(950, 1050).peak_magnitude
+        filt_mag = filtered.fft().band_limit(950, 1050).peak_magnitude
         assert filt_mag < orig_mag * 0.1  # at least 10x attenuation
 
     def test_bandstop_passes_outside_frequencies(self):
@@ -687,8 +687,8 @@ class TestBandstop:
         mixed = np.sin(2 * np.pi * 200 * t) + np.sin(2 * np.pi * 1000 * t)
         sig = Signal(mixed, sample_rate=8000)
         filtered = sig.bandstop(900, 1100)
-        orig_low = sig.fft().in_range(150, 250).peak_magnitude
-        filt_low = filtered.fft().in_range(150, 250).peak_magnitude
+        orig_low = sig.fft().band_limit(150, 250).peak_magnitude
+        filt_low = filtered.fft().band_limit(150, 250).peak_magnitude
         assert filt_low > orig_low * 0.9  # 200 Hz component largely preserved
 
     def test_bandstop_cutoff_out_of_range_raises(self):
