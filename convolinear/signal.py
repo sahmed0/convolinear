@@ -806,6 +806,10 @@ class Signal:
         the tapered *waveform* itself - removing edge clicks before
         :meth:`to_wav`, windowed-sinc FIR design, or visualising the taper.
 
+        The taper here is the **symmetric** variant (NumPy's ``np.hanning``
+        etc), which reaches zero at both ends. It therefore differs slightly
+        from the periodic taper that ``fft(window=...)`` applies.
+
         Args:
             window: Window name. Accepted values are ``"hann"`` (recommended
                     for general use), ``"hamming"``, ``"blackman"``, and
@@ -820,7 +824,7 @@ class Signal:
             ValueError: if ``window`` is not a recognised name.
         """
         key = Signal._validate_window(window)
-        w = Signal._FFT_WINDOWS[key](len(self.data))
+        w = Signal._TAPERS[key](len(self.data))
         return Signal(self.data * w, self.sample_rate)
 
     def remove_dc(self) -> Signal:
@@ -1161,7 +1165,7 @@ class Signal:
         indices, _ = scipy_signal.find_peaks(self.data, height=min_height, distance=distance)
         return PeakResult(indices / self.sample_rate, self.data[indices])
 
-    _FFT_WINDOWS: ClassVar[dict[str, Callable[[int], npt.NDArray[np.float64]]]] = {
+    _TAPERS: ClassVar[dict[str, Callable[[int], npt.NDArray[np.float64]]]] = {
         "hann": np.hanning,
         "hamming": np.hamming,
         "blackman": np.blackman,
@@ -1172,15 +1176,15 @@ class Signal:
     def _validate_window(cls, window: str) -> WindowName:
         """Normalise and validate a window name against the supported set.
 
-        Returns the lower-cased key. Shared by :meth:`window`, :meth:`fft` and
-        :meth:`spectrogram` so the accepted names and error message stay in
-        sync across all three.
+        Returns the lower-cased key. Shared by :meth:`window`, :meth:`fft`,
+        :meth:`spectrogram` and :meth:`psd` so the accepted names and error
+        message stay in sync across all four. The names are the keys of
+        ``_TAPERS``, although only :meth:`window` builds its taper from that
+        table; the other three build SciPy's periodic window of the same name.
         """
         key = window.lower()
-        if key not in cls._FFT_WINDOWS:
-            raise ValueError(
-                f"Unknown window '{window}'. Choose from: {', '.join(cls._FFT_WINDOWS)}."
-            )
+        if key not in cls._TAPERS:
+            raise ValueError(f"Unknown window '{window}'. Choose from: {', '.join(cls._TAPERS)}.")
         return cast(WindowName, key)
 
     # NOTE: Spectrum doesn't need quotes due to if TYPE_CHECKING import
@@ -1198,12 +1202,10 @@ class Signal:
         ``magnitudes`` it exposes follow the same convention as before (a
         unit-amplitude sine reads ~1).
 
-        Note that the windows here are NumPy's **symmetric** windows
-        (``np.hanning`` etc), while :meth:`spectrogram` and :meth:`psd`
-        pass the window name to SciPy, which builds the **periodic** variant.
-        The two differ by one sample in the taper; periodic is the correct
-        choice for the overlap-add segmentation those two methods use, and the
-        difference is negligible for a one-shot transform of a long signal.
+        The windows are SciPy's **periodic** variants, the same tapers
+        :meth:`spectrogram` and :meth:`psd` use. :meth:`window` uses the
+        symmetric variants instead, because a waveform taper should reach zero
+        at both ends.
 
         Raises:
             ValueError: if ``window`` is not a recognised name.
@@ -1216,7 +1218,7 @@ class Signal:
         scale: float
         if window is not None:
             key = Signal._validate_window(window)
-            w = Signal._FFT_WINDOWS[key](n)
+            w = np.asarray(scipy_signal.get_window(key, n, fftbins=True), dtype=np.float64)
             data = data * w
             scale = 2.0 / w.sum()
         else:

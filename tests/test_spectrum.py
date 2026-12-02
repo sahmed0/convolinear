@@ -4,8 +4,11 @@ import itertools
 
 import numpy as np
 import pytest
+from scipy import signal as scipy_signal
 
 from convolinear import Signal, Spectrum
+
+WINDOW_NAMES = ["hann", "hamming", "blackman", "bartlett"]
 
 
 class TestFFT:
@@ -182,7 +185,25 @@ class TestLosslessRoundTrip:
         rng = np.random.default_rng(1)
         sig = Signal(rng.standard_normal(128), sample_rate=8000.0)
         rt = sig.fft(window="hann").to_signal()
-        np.testing.assert_allclose(rt.data, sig.window("hann").data, atol=1e-12)
+        expected = sig.data * scipy_signal.get_window("hann", 128)
+        np.testing.assert_allclose(rt.data, expected, atol=1e-12)
+
+    @pytest.mark.parametrize("name", WINDOW_NAMES)
+    def test_fft_applies_periodic_window(self, name):
+        """fft() tapers with SciPy's periodic window, not window()'s symmetric one."""
+        rng = np.random.default_rng(2)
+        sig = Signal(rng.standard_normal(101), sample_rate=8000.0)
+        rt = sig.fft(window=name).to_signal()
+        expected = sig.data * scipy_signal.get_window(name, len(sig))
+        np.testing.assert_allclose(rt.data, expected, atol=1e-12)
+
+    @pytest.mark.parametrize("name", WINDOW_NAMES)
+    def test_two_sample_windowed_fft_is_finite(self, name):
+        """In 0.2.1, 2-sample hann and bartlett windows gave NaN magnitudes,
+        and blackman gave negative ones."""
+        spec = Signal([1.0, 2.0], 10).fft(window=name)
+        assert np.all(np.isfinite(spec.magnitudes))
+        assert np.all(spec.magnitudes >= 0)
 
 
 class TestDerivedProperties:

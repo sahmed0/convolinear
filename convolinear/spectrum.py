@@ -205,10 +205,11 @@ class Spectrum:
 
         Lossless: for ``spec = sig.fft()``, ``spec.to_signal()`` equals ``sig``
         to floating-point precision. For a windowed spectrum
-        (``sig.fft(window=...)``) the reconstruction is the *windowed* waveform -
-        the taper is part of the transformed data and is faithfully returned; it
-        is not divided back out. For zero-phase synthesis from a magnitude
-        spectrum, see :meth:`from_magnitudes`.
+        (``sig.fft(window=...)``) the reconstruction is the *windowed* waveform,
+        the data times the periodic window - the taper is part of the
+        transformed data and is faithfully returned; it is not divided back out.
+        For zero-phase synthesis from a magnitude spectrum, see
+        :meth:`from_magnitudes`.
 
         Returns:
             A Signal reconstructed by :func:`numpy.fft.irfft`, carrying this
