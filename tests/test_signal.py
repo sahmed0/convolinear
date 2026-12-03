@@ -384,6 +384,79 @@ class TestResample:
         resampled = sig.resample(22050)
         assert resampled.sample_rate == 22050
 
+    @pytest.mark.parametrize(
+        ("old_rate", "new_rate"), [(8000, 4000), (8000, 12000), (44100, 48000), (48000, 44100)]
+    )
+    def test_edges_do_not_ring_on_non_periodic_data(self, old_rate, new_rate):
+        """A ramp resamples without ringing at the edges.
+
+        0.2.1's FFT method assumed the signal repeats, so a ramp rang at both
+        ends (edge errors 0.125, 0.152, 0.031 and 0.020 for these cases).
+        """
+        sig = Signal.from_function(
+            lambda t: 0.5 * t + 0.2 * np.sin(2 * np.pi * 50 * t),
+            duration=1.0,
+            sample_rate=old_rate,
+        )
+        out = sig.resample(new_rate)
+        expected = np.interp(out.time_axis, sig.time_axis, sig.data)
+        edge = len(out) // 100
+        error = np.abs(out.data - expected)
+        assert max(error[:edge].max(), error[-edge:].max()) < 0.005
+
+    def test_length_is_rounded_not_ceiled(self):
+        # resample_poly returns ceil(1001 / 2) = 501; the output keeps round() = 500.
+        sig = Signal(np.random.default_rng(0).standard_normal(1001), 8000)
+        assert len(sig.resample(4000)) == 500
+
+    def test_downsampling_removes_aliases(self):
+        """3500 Hz is above the 2 kHz Nyquist of the new rate and would fold to 500 Hz."""
+        sig = Signal.sine(3500, 1.0, 8000) + Signal.sine(100, 1.0, 8000)
+        spec = sig.resample(4000).fft()
+        bin_500 = int(np.argmin(np.abs(spec.frequencies - 500)))
+        assert spec.magnitudes[bin_500] < 1e-3
+
+    def test_rate_without_small_ratio_falls_back_to_fft(self):
+        """22050.3 / 44100 is very close to 1/2 but not equal to it.
+
+        The polyphase path would resample to the wrong rate. Both paths give the
+        same length, so the test compares values (they differ by about 0.002).
+        """
+        sig = Signal.sine(100, 1.0, 44100)
+        out = sig.resample(22050.3)
+        assert len(out) == 22050
+        assert out.sample_rate == 22050.3
+        np.testing.assert_allclose(out.data, scipy_signal.resample(sig.data, 22050), atol=1e-12)
+
+    def test_large_up_factor_falls_back_to_fft(self):
+        """1000 -> 2001 Hz is the fraction 2001/1000.
+
+        Its denominator is small enough, but a polyphase filter for it would be
+        about 40000 coefficients long, so the FFT method is used.
+        """
+        sig = Signal(np.random.default_rng(0).standard_normal(10), 1000)
+        out = sig.resample(2001)
+        np.testing.assert_allclose(out.data, scipy_signal.resample(sig.data, 20), atol=1e-12)
+
+    def test_single_sample_uses_fft_fallback(self):
+        # resample_poly(padtype="line") on one sample returns NaN.
+        out = Signal([1.0], 1000).resample(2000)
+        assert len(out) == 2
+        np.testing.assert_array_equal(out.data, [1.0, 1.0])
+
+    def test_sub_hz_rates_use_polyphase(self):
+        """Daily to hourly data (1/86400 -> 1/3600 Hz) is the exact ratio 24/1.
+
+        Neither rate is a whole number, so this only takes the polyphase path if
+        the ratio is worked out from the exact float values.
+        """
+        sig = Signal(np.random.default_rng(0).standard_normal(1000), 1 / 86400)
+        out = sig.resample(1 / 3600)
+        assert len(out) == 24000
+        assert out.sample_rate == 1 / 3600
+        expected = scipy_signal.resample_poly(sig.data, 24, 1, padtype="line")[:24000]
+        np.testing.assert_allclose(out.data, expected, atol=1e-12)
+
 
 class TestNoise:
     def test_length_and_sample_rate(self):

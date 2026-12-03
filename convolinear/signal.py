@@ -6,6 +6,7 @@ import math
 import os
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, cast
 
 import numpy as np
@@ -989,6 +990,18 @@ class Signal:
     def resample(self, new_sample_rate: float) -> Signal:
         """Resample the signal to a new sample rate.
 
+        When the ratio of the two rates reduces to a fraction whose numerator
+        and denominator are both at most 1000 (every standard audio conversion,
+        such as 44.1 kHz to 48 kHz, does), this uses polyphase FIR filtering
+        with linear-extrapolation padding, so non-periodic data does not ring at
+        the edges. The FIR filter rolls off just below the lower of the two
+        Nyquist frequencies, so content in the top ~10% of the band is
+        attenuated (a tone at 0.9 x Nyquist loses about 7%). Otherwise, or for
+        a single-sample signal, it falls back to the FFT method, which assumes
+        the signal is periodic. Both paths return
+        ``round(n * new_sample_rate / sample_rate)`` samples, and both apply
+        anti-aliasing when downsampling.
+
         Raises:
             ValueError: if the new rate is too low to keep at least one sample.
         """
@@ -998,8 +1011,30 @@ class Signal:
                 f"Resampling to {new_sample_rate:g} Hz leaves no samples for a signal of "
                 f"{len(self.data)} samples at {self.sample_rate:g} Hz. Choose a higher rate."
             )
-        resampled = np.asarray(scipy_signal.resample(self.data, new_n))
-        return Signal(resampled, new_sample_rate)
+        ratio = Fraction(float(new_sample_rate)) / Fraction(self.sample_rate)
+        approx = ratio.limit_denominator(1000)
+        # limit_denominator only keeps the denominator small. The filter's length
+        # grows with the larger of the two numbers (about 20 x max(numerator,
+        # denominator)), so 1 kHz -> 999999 Hz on 100 samples would need 1.1 GB.
+        # Keep the numerator small too.
+        if (
+            len(self.data) >= 2
+            and approx.numerator <= 1000
+            and abs(approx - ratio) <= ratio * Fraction(1, 10**9)
+        ):
+            # Polyphase filtering, with the ends padded by extending the data in
+            # a straight line, so it doesn't assume the signal repeats and the
+            # edges don't ring. It returns ceil(n x numerator / denominator)
+            # samples, never fewer than new_n, so trim to new_n.
+            resampled = scipy_signal.resample_poly(
+                self.data, approx.numerator, approx.denominator, padtype="line"
+            )[:new_n]
+        else:
+            # The ratio isn't a fraction with both numbers at most 1000 (e.g.
+            # 44100 -> 22050.3, or 1 -> 44100), or there is only one sample:
+            # fall back to the FFT method, which assumes the signal repeats.
+            resampled = scipy_signal.resample(self.data, new_n)
+        return Signal(np.asarray(resampled), new_sample_rate)
 
     def _coerce_other(self, other: Signal | npt.ArrayLike, op: str) -> npt.NDArray[np.float64]:
         """Return the sample array of ``other`` for a two-signal operation.
