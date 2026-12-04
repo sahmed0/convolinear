@@ -1,10 +1,13 @@
 """Smoke tests for the plotting methods (matplotlib Agg backend via conftest)."""
 
+import inspect
+
 import matplotlib.pyplot as plt
 import numpy as np
+import pytest
 from matplotlib.axes import Axes
 
-from convolinear import Signal
+from convolinear import Signal, Spectrogram
 
 
 class TestSignalPlot:
@@ -76,6 +79,123 @@ class TestSpectrogramPlot:
 
         assert plotted.shape == spec.shape
         np.testing.assert_allclose(plotted, spec.magnitudes)
+
+    def test_db_scale_floors_at_120_db_below_the_peak(self):
+        """A silent cell is drawn at the floor, so the floor's depth is visible."""
+        mags = np.ones((4, 5))
+        mags[1, 1] = 0.0
+        spec = Spectrogram(np.arange(4.0), np.arange(5.0), mags)
+
+        drawn = spec.plot().collections[0].get_array()
+
+        assert np.min(drawn) == pytest.approx(-120)
+
+
+class TestSpectrogramDynamicRange:
+    def test_colour_range_is_the_top_n_db_below_the_loudest_point(self):
+        spec = Signal.noise(0.5, 8000, seed=0).spectrogram()
+        mesh = spec.plot(dynamic_range=60).collections[0]
+        low, high = mesh.get_clim()
+        assert high == pytest.approx(float(np.max(mesh.get_array())))
+        assert high - low == pytest.approx(60)
+
+    def test_leaving_it_out_keeps_the_automatic_range(self):
+        """Without dynamic_range the colours span exactly the values drawn.
+
+        The values span only 20 dB, so none of them reach the 120 dB floor. If
+        the plot ever cropped the colours to 120 dB by default, the span would
+        be 120 dB instead of 20.
+        """
+        mags = np.logspace(0, 1, 20).reshape(4, 5)
+        spec = Spectrogram(np.arange(4.0), np.arange(5.0), mags)
+        mesh = spec.plot().collections[0]
+        low, high = mesh.get_clim()
+        drawn = mesh.get_array()
+        assert low == pytest.approx(float(np.min(drawn)))
+        assert high == pytest.approx(float(np.max(drawn)))
+        assert high - low == pytest.approx(20)
+
+    def test_is_keyword_only_and_earlier_parameters_stay_positional(self):
+        """dynamic_range must be passed by name, so its position is not part of the API.
+
+        The parameters before it keep their positions, so existing positional
+        calls such as plot(..., ax) still work.
+        """
+        params = inspect.signature(Spectrogram.plot).parameters
+        assert params["dynamic_range"].kind is inspect.Parameter.KEYWORD_ONLY
+        positional = [
+            name for name, p in params.items() if p.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+        ]
+        assert positional == [
+            "self",
+            "title",
+            "xlabel",
+            "ylabel",
+            "max_freq",
+            "db_scale",
+            "colorbar",
+            "cmap",
+            "ax",
+        ]
+
+    def test_rejects_linear_scale(self):
+        spec = Signal.sine(440, 0.5, 8000).spectrogram()
+        with pytest.raises(ValueError, match="needs db_scale=True"):
+            spec.plot(db_scale=False, dynamic_range=60)
+
+    @pytest.mark.parametrize("bad", [0, -10, float("nan"), float("inf")])
+    def test_rejects_non_positive_or_non_finite(self, bad):
+        spec = Signal.sine(440, 0.5, 8000).spectrogram()
+        with pytest.raises(ValueError, match="must be a finite positive number of dB"):
+            spec.plot(dynamic_range=bad)
+
+    def test_range_wider_than_120_db_shows_real_values(self):
+        """Values are normally raised to a floor 120 dB below the peak.
+
+        A wider range moves the floor down, so the bottom colour shows real
+        values, not floored ones.
+        """
+        spec = Signal.sine(440, 0.5, 8000).spectrogram()
+        mesh = spec.plot(dynamic_range=200).collections[0]
+        low, high = mesh.get_clim()
+        assert np.min(mesh.get_array()) == pytest.approx(low)
+        assert high - low == pytest.approx(200)
+
+    def test_huge_range_still_colours_zero_values(self):
+        """At 1e6 dB the floor would round to zero, and log10(0) is -inf.
+
+        matplotlib hides a -inf cell, leaving a blank hole in the picture.
+        """
+        mags = np.ones((4, 5))
+        mags[1, 1] = 0.0
+        spec = Spectrogram(np.arange(4.0), np.arange(5.0), mags)
+        drawn = spec.plot(dynamic_range=1e6).collections[0].get_array()
+        assert not np.ma.is_masked(drawn)
+        assert np.isfinite(np.ma.getdata(drawn)).all()
+
+    def test_range_within_120_db_keeps_the_usual_floor(self):
+        spec = Signal.sine(440, 0.5, 8000).spectrogram()
+        usual = np.min(spec.plot().collections[0].get_array())
+        with_range = np.min(spec.plot(dynamic_range=60).collections[0].get_array())
+        assert with_range == pytest.approx(usual)
+
+    def test_loudest_point_is_found_within_max_freq(self):
+        """The top of the colour range is the loudest point left after cropping.
+
+        Cropping at 150 Hz cuts off a 200 Hz tone, so the top of the range drops
+        to the faint spill-over from the tone that is still shown.
+        """
+        spec = Signal.sine(200, 1.0, 8000).spectrogram()
+
+        full_high = spec.plot(dynamic_range=40).collections[0].get_clim()[1]
+        mesh = spec.plot(dynamic_range=40, max_freq=150).collections[0]
+        band_low, band_high = mesh.get_clim()
+
+        assert band_high == pytest.approx(float(np.max(mesh.get_array())))
+        # The spill-over is about 26 dB quieter than the tone, so a drop of
+        # more than 20 dB shows the top of the range really moved.
+        assert band_high < full_high - 20
+        assert band_high - band_low == pytest.approx(40)
 
 
 class TestPowerSpectrumPlot:

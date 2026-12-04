@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -106,6 +107,8 @@ class Spectrogram:
         colorbar: bool = True,
         cmap: str = "magma",
         ax: Axes | None = None,
+        *,
+        dynamic_range: float | None = None,
     ) -> Axes:
         """Plot the spectrogram as a heatmap. Returns the matplotlib axis.
 
@@ -119,8 +122,30 @@ class Spectrogram:
             colorbar:  Draw a colour bar alongside the plot.
             cmap:      matplotlib colormap name.
             ax:        Existing matplotlib ``Axes`` to draw on.
+            dynamic_range:
+                       Only values within this many dB of the loudest point get
+                       a colour, and anything quieter is drawn in the darkest one.
+                       This helps with noisy recordings, where the noise would
+                       otherwise fill the picture. Try 80 to start. Needs
+                       ``db_scale=True``. A loud band cut off with ``max_freq``
+                       won't set the scale, but one hidden with ``ax.set_ylim`` will.
+
+        Raises:
+            ValueError: if ``dynamic_range`` is given with ``db_scale=False``,
+                or is not a finite positive number.
         """
         import matplotlib.pyplot as plt
+
+        if dynamic_range is not None:
+            if not db_scale:
+                raise ValueError(
+                    "dynamic_range is measured in dB, so it needs db_scale=True. "
+                    "Set db_scale=True or leave dynamic_range out."
+                )
+            if not math.isfinite(dynamic_range) or dynamic_range <= 0:
+                raise ValueError(
+                    f"dynamic_range must be a finite positive number of dB, got {dynamic_range}."
+                )
 
         if ax is None:
             _, ax = plt.subplots(figsize=(10, 4))
@@ -128,8 +153,16 @@ class Spectrogram:
         freqs, mags = limit_to_max_freq(self.frequencies, self.magnitudes, max_freq)
 
         if db_scale:
-            # Floor tiny values so log10 stays finite, then convert to dB.
-            floor = np.max(mags) * 1e-6 if np.max(mags) > 0 else 1e-12
+            # Lift near-zero values up to a floor so the log never gives -inf, then
+            # convert to dB. The floor sits 120 dB below the peak. When
+            # dynamic_range is more than 120, the floor moves down to match, so the
+            # bottom of the range shows real values instead of floored ones.
+            peak = float(np.max(mags))
+            depth = 120.0 if dynamic_range is None else max(120.0, dynamic_range)
+            floor = peak * 10.0 ** (-depth / 20) if peak > 0 else 1e-12
+            if floor == 0:
+                # A huge dynamic_range made 10 ** (-depth / 20) round to zero.
+                floor = float(np.finfo(np.float64).tiny)
             values = 20 * np.log10(np.maximum(mags, floor))
             cbar_label = "Magnitude (dB)"
         else:
@@ -137,6 +170,9 @@ class Spectrogram:
             cbar_label = "Magnitude"
 
         mesh = ax.pcolormesh(self.times, freqs, values, shading="auto", cmap=cmap)
+        if dynamic_range is not None:
+            top = float(np.max(values))
+            mesh.set_clim(top - dynamic_range, top)
         ax.set_xlabel(xlabel or "Time (s)")
         ax.set_ylabel(ylabel or "Frequency (Hz)")
         ax.set_title(title or "Spectrogram")
