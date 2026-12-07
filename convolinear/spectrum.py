@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Self, cast
+from typing import TYPE_CHECKING, cast, final
 
 import numpy as np
 import numpy.typing as npt
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from .signal import Signal
 
 
+@final
 class Spectrum:
     """A frequency-domain representation of a signal.
 
@@ -222,7 +223,7 @@ class Spectrum:
     @classmethod
     def from_magnitudes(
         cls, magnitudes: npt.ArrayLike, frequencies: npt.ArrayLike, sample_rate: float
-    ) -> Self:
+    ) -> Spectrum:
         """Build a zero-phase Spectrum from a magnitude spectrum (synthesis).
 
         Reverses the library's amplitude convention to produce real, zero-phase

@@ -5,7 +5,14 @@ import numpy as np
 import pytest
 from scipy import signal as scipy_signal
 
-from convolinear import Correlation, Signal
+from convolinear import (
+    Correlation,
+    PeakResult,
+    PowerSpectrum,
+    Signal,
+    Spectrogram,
+    Spectrum,
+)
 from convolinear._util import seconds_to_samples
 
 
@@ -569,6 +576,16 @@ class TestConcat:
         a = Signal(np.array([1.0, 2.0]), sample_rate=2)
         b = Signal(np.array([3.0, 4.0]), sample_rate=2)
         assert not np.array_equal(a.concat(b).data, b.concat(a).data)
+
+
+class TestFinalClasses:
+    """Tests that the six public classes are marked @typing.final."""
+
+    @pytest.mark.parametrize(
+        "cls", [Signal, PeakResult, Spectrum, PowerSpectrum, Spectrogram, Correlation]
+    )
+    def test_public_class_is_final(self, cls):
+        assert getattr(cls, "__final__", False) is True
 
 
 class TestAmplitudeProperties:

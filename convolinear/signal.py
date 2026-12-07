@@ -7,7 +7,7 @@ import os
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast, final
 
 import numpy as np
 import numpy.typing as npt
@@ -26,6 +26,7 @@ _NON_FINITE_HINT = (
 )
 
 
+@final
 @dataclass(frozen=True)
 class PeakResult:
     """The peaks found by :meth:`Signal.find_peaks`.
@@ -60,6 +61,7 @@ if TYPE_CHECKING:
     from .spectrum import Spectrum
 
 
+@final
 class Signal:
     """A time-domain signal: an array of samples with a known sample rate.
 
@@ -67,6 +69,9 @@ class Signal:
     allowing fluent method chaining:
 
         Signal.from_wav("audio.wav").normalize().bandpass(300, 3000).plot()
+
+    The public classes are not designed to be subclassed. To add behaviour,
+    write functions that take a Signal, or wrap one in your own class.
     """
 
     def __init__(self, data: npt.ArrayLike, sample_rate: float):
@@ -123,7 +128,7 @@ class Signal:
     # --- Constructors ---
 
     @classmethod
-    def from_wav(cls, path: str | os.PathLike[str]) -> Self:
+    def from_wav(cls, path: str | os.PathLike[str]) -> Signal:
         """Load a signal from a WAV file. Stereo files are converted to mono."""
         sample_rate, raw = wavfile.read(path)
         original_dtype = raw.dtype
@@ -142,7 +147,7 @@ class Signal:
         return cls(data, sample_rate)
 
     @classmethod
-    def from_audio(cls, path: str | os.PathLike[str]) -> Self:
+    def from_audio(cls, path: str | os.PathLike[str]) -> Signal:
         """Load a signal from an audio file (WAV,FLAC, MP3, OGG, and others)."""
         try:
             import soundfile as sf
@@ -210,7 +215,7 @@ class Signal:
         time_column: str | None = None,
         sample_rate: float | None = None,
         **pandas_kwargs: Any,
-    ) -> Self:
+    ) -> Signal:
         """Load a signal from a CSV file.
 
         You must provide either a ``time_column`` (and the sample rate will be
@@ -278,7 +283,7 @@ class Signal:
         time_column: str | None = None,
         sample_rate: float | None = None,
         **pandas_kwargs: Any,
-    ) -> Self:
+    ) -> Signal:
         """Load a signal from a Parquet file.
 
         You must provide either a ``time_column`` (and the sample rate will be
@@ -345,7 +350,7 @@ class Signal:
         array: npt.NDArray[np.float64] | str | os.PathLike[str],
         sample_rate: float,
         column: int | None = None,
-    ) -> Self:
+    ) -> Signal:
         """Load a signal from a NumPy array or a .npy / .npz file.
 
         Args:
@@ -401,7 +406,7 @@ class Signal:
         series_or_df: pd.Series[float] | pd.DataFrame,
         sample_rate: float | None = None,
         column: str | None = None,
-    ) -> Self:
+    ) -> Signal:
         """Load a signal from a pandas Series or DataFrame.
 
         For a Series, values are used directly.
@@ -498,7 +503,7 @@ class Signal:
         sample_rate_variable: str | None = None,
         sample_rate: float | None = None,
         column: int | None = None,
-    ) -> Self:
+    ) -> Signal:
         """Load a signal from a MATLAB .mat file.
 
         Supports MATLAB files up to v7.2 (the large majority of .mat files).
@@ -596,7 +601,7 @@ class Signal:
         func: Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]],
         duration: float,
         sample_rate: float = 44100.0,
-    ) -> Self:
+    ) -> Signal:
         """Generate a signal by sampling a function of time.
 
         ``sample_rate`` is a float (fractional and sub-1 Hz rates are supported).
@@ -619,7 +624,7 @@ class Signal:
         sample_rate: float = 44100.0,
         amplitude: float = 1.0,
         phase: float = 0.0,
-    ) -> Self:
+    ) -> Signal:
         """Generate a pure sine wave. Convenience constructor."""
         return cls.from_function(
             lambda t: amplitude * np.sin(2 * np.pi * frequency * t + phase),
@@ -634,7 +639,7 @@ class Signal:
         sample_rate: float = 44100.0,
         amplitude: float = 1.0,
         seed: int | None = None,
-    ) -> Self:
+    ) -> Signal:
         """Generate white noise. Convenience constructor."""
         rng = np.random.default_rng(seed)
         n_samples = round(duration * sample_rate)
@@ -1410,7 +1415,7 @@ class Signal:
 
     # --- Input/Output & visualisation ---
 
-    def to_wav(self, path: str | os.PathLike[str]) -> Self:
+    def to_wav(self, path: str | os.PathLike[str]) -> Signal:
         """Save the signal as a 16-bit WAV file. Returns self for chaining.
 
         Raises:
