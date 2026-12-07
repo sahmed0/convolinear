@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import math
+import numbers
 import os
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast, final
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeGuard, cast, final
 
 import numpy as np
 import numpy.typing as npt
@@ -24,6 +25,15 @@ _NON_FINITE_HINT = (
     "NaN usually marks missing samples: drop or interpolate them first (for pandas data, "
     "Series.dropna() or Series.interpolate()). inf usually means an overflow upstream."
 )
+
+
+def _is_real_scalar(value: object) -> TypeGuard[numbers.Real]:
+    """Whether ``value`` is a real number that Signal's operators accept.
+
+    Accepts Python and NumPy ints and floats. Rejects bools, because
+    ``sig * True`` is almost certainly a mistake.
+    """
+    return isinstance(value, numbers.Real) and not isinstance(value, bool)
 
 
 @final
@@ -69,6 +79,11 @@ class Signal:
     allowing fluent method chaining:
 
         Signal.from_wav("audio.wav").normalize().bandpass(300, 3000).plot()
+
+    Operators: ``a + b`` mixes two signals, ``sig * 2`` (or ``2 * sig``)
+    scales by a number, and ``sum(signals)`` mixes a list of them.
+    ``a == b`` is ``True`` only if the sample rates and all samples are
+    identical. Signals can't be used as dict keys or set members.
 
     The public classes are not designed to be subclassed. To add behaviour,
     write functions that take a Signal, or wrap one in your own class.
@@ -775,6 +790,55 @@ class Signal:
         a = np.pad(self.data, (0, n - len(self.data)))
         b = np.pad(other.data, (0, n - len(other.data)))
         return Signal(a + b, self.sample_rate)
+
+    def __radd__(self, other: object) -> Signal:
+        """Support ``sum(signals)``, which starts from ``0`` and computes ``0 + sig``.
+
+        ``0 + sig`` returns this Signal unchanged. Any other number on the left
+        raises ``TypeError``, including ``False`` and complex zero.
+        """
+        if _is_real_scalar(other) and other == 0:
+            # safe to return self rather than a copy: Signals are immutable
+            return self
+        return NotImplemented
+
+    def __mul__(self, other: object) -> Signal:
+        """Scale by a real scalar: ``sig * 2`` is ``sig.gain(2)``.
+
+        Python and NumPy ints and floats are accepted; bools are not.
+        ``Signal * Signal`` (sample-wise multiplication) is deliberately
+        unsupported.
+        """
+        if _is_real_scalar(other):
+            return self.gain(float(other))
+        return NotImplemented
+
+    __rmul__ = __mul__
+
+    # stops NumPy treating a Signal as an array element: array * sig raises TypeError
+    # instead of returning an array of Signals, and sig == array is False
+    __array_ufunc__: ClassVar[None] = None
+
+    def __eq__(self, other: object) -> bool:
+        """Whether both signals have the same sample rate and identical samples.
+
+        There is no tolerance for rounding error. For example,
+        ``sig.fft().to_signal() == sig`` is usually ``False``, because the round
+        trip changes samples very slightly (by about 1e-15 of the peak). To
+        compare approximately, use ``np.testing.assert_allclose`` on ``.data``
+        with a small ``atol`` (the default of 0 fails on samples that are zero).
+
+        Comparing with an array or a scalar returns ``False``.
+        """
+        if not isinstance(other, Signal):
+            return NotImplemented
+        return bool(
+            self._sample_rate == other._sample_rate and np.array_equal(self._data, other._data)
+        )
+
+    # Signals compare by value, so like ndarray they can't be dict keys or set
+    # members. Use a label as the key instead.
+    __hash__: ClassVar[None]  # type: ignore[assignment]
 
     def concat(self, other: Signal) -> Signal:
         """Append another signal onto the end of this one.

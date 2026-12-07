@@ -578,6 +578,107 @@ class TestConcat:
         assert not np.array_equal(a.concat(b).data, b.concat(a).data)
 
 
+def _three_signals() -> tuple[Signal, Signal, Signal]:
+    rng = np.random.default_rng(0)
+    return (
+        Signal(rng.standard_normal(50), sample_rate=100),
+        Signal(rng.standard_normal(30), sample_rate=100),
+        Signal(rng.standard_normal(40), sample_rate=100),
+    )
+
+
+class TestOperators:
+    """Tests for __radd__ (sum()), scalar __mul__/__rmul__ and __array_ufunc__."""
+
+    def test_sum_matches_chained_add(self):
+        a, b, c = _three_signals()
+        assert sum([a, b, c]) == a + b + c
+
+    @pytest.mark.parametrize("zero", [0, 0.0, np.float64(0), np.int64(0)])
+    def test_zero_plus_signal_is_the_signal(self, zero):
+        a, _, _ = _three_signals()
+        assert (zero + a) is a
+
+    @pytest.mark.parametrize("other", [1, False, 0j])
+    def test_unsupported_value_plus_signal_raises(self, other):
+        a, _, _ = _three_signals()
+        with pytest.raises(TypeError):
+            other + a
+
+    def test_multiply_by_scalar_matches_gain(self):
+        a, _, _ = _three_signals()
+        assert a * 2 == a.gain(2)
+        assert 2 * a == a.gain(2)
+        assert np.float64(2) * a == a.gain(2)
+        assert np.int64(3) * a == a.gain(3)
+
+    def test_multiply_keeps_sign_and_fraction(self):
+        a, _, _ = _three_signals()
+        np.testing.assert_array_equal((a * -0.5).data, a.data * -0.5)
+
+    @pytest.mark.parametrize("other", [True, 1j, "2"], ids=["bool", "complex", "str"])
+    def test_multiply_by_unsupported_operand_raises(self, other):
+        a, _, _ = _three_signals()
+        with pytest.raises(TypeError):
+            a * other
+
+    def test_signal_times_signal_raises(self):
+        a, _, _ = _three_signals()
+        with pytest.raises(TypeError):
+            a * a
+
+    def test_signal_times_array_raises(self):
+        """Without __array_ufunc__ = None, NumPy would return an array of Signals."""
+        a, _, _ = _three_signals()
+        with pytest.raises(TypeError):
+            a * a.data
+        with pytest.raises(TypeError):
+            a.data * a
+
+    def test_multiply_by_inf_raises(self):
+        a, _, _ = _three_signals()
+        with pytest.raises(ValueError, match="non-finite"):
+            a * np.inf
+
+
+class TestEquality:
+    """Tests for exact __eq__ and the deliberate lack of __hash__."""
+
+    def test_identical_data_and_rate_are_equal(self):
+        a = Signal(np.array([1.0, 2.0, 3.0]), sample_rate=10)
+        b = Signal(np.array([1.0, 2.0, 3.0]), sample_rate=10)
+        assert a == b
+        assert not (a != b)
+
+    def test_different_rate_is_not_equal(self):
+        a = Signal(np.array([1.0, 2.0, 3.0]), sample_rate=10)
+        assert a != Signal(a.data, sample_rate=11)
+        # the next float after 10, so any tolerance would call these equal
+        assert a != Signal(a.data, sample_rate=np.nextafter(10.0, 11.0))
+
+    def test_different_length_is_not_equal(self):
+        a = Signal(np.array([1.0, 2.0, 3.0]), sample_rate=10)
+        assert a != Signal(a.data[:2], sample_rate=10)
+
+    def test_one_changed_sample_is_not_equal(self):
+        a = Signal(np.array([1.0, 2.0, 3.0]), sample_rate=10)
+        assert a != Signal(np.array([1.0, 2.0, 3.5]), sample_rate=10)
+        # the next float after 3, so any tolerance would call these equal
+        assert a != Signal(np.array([1.0, 2.0, np.nextafter(3.0, 4.0)]), sample_rate=10)
+
+    def test_comparison_with_array_is_plain_bool(self):
+        a = Signal(np.array([1.0, 2.0, 3.0]), sample_rate=10)
+        assert (a == a.data) is False
+        assert (a != a.data) is True
+
+    def test_hash_raises(self):
+        a = Signal(np.array([1.0, 2.0, 3.0]), sample_rate=10)
+        with pytest.raises(TypeError):
+            hash(a)
+        with pytest.raises(TypeError):
+            {a}  # noqa: B018
+
+
 class TestFinalClasses:
     """Tests that the six public classes are marked @typing.final."""
 
