@@ -763,7 +763,15 @@ class Signal:
         return Signal(self.data[start_idx:end_idx], self.sample_rate)
 
     def gain(self, factor: float) -> Signal:
-        """Multiply the signal by a constant (in linear scale)."""
+        """Multiply the signal by a constant (in linear scale).
+
+        Raises:
+            ValueError: if ``factor`` is NaN or infinite.
+        """
+        # checked here so the error names the factor; otherwise the constructor's
+        # non-finite check fires with a hint about missing samples
+        if not math.isfinite(factor):
+            raise ValueError(f"Gain factor must be finite; got the non-finite value {factor}.")
         return Signal(self.data * factor, self.sample_rate)
 
     def gain_db(self, db: float) -> Signal:

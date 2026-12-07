@@ -64,12 +64,14 @@ class TestNonFiniteRejected:
         with pytest.raises(ValueError, match="non-finite"):
             Signal(np.full(4, np.nan), 1.0)
 
-    # sin(0) * inf is NaN, so NumPy warns before the constructor raises.
-    @pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
+    # 1e308 * 10 overflows to inf, so NumPy warns before the constructor raises.
+    @pytest.mark.filterwarnings("ignore:overflow encountered:RuntimeWarning")
     def test_transform_producing_inf_raises(self):
-        """Transforms construct a new Signal, so they get the check too."""
-        with pytest.raises(ValueError, match="non-finite"):
-            Signal.sine(5, 1, 100).gain(np.inf)
+        """A transform whose result overflows to inf is rejected by the constructor.
+
+        The factor is finite because gain() rejects non-finite factors itself."""
+        with pytest.raises(ValueError, match="Signal data contains 1 non-finite"):
+            Signal(np.array([1e308, 1.0]), 10).gain(10)
 
 
 class TestSignalImmutability:
@@ -639,6 +641,17 @@ class TestOperators:
         a, _, _ = _three_signals()
         with pytest.raises(ValueError, match="non-finite"):
             a * np.inf
+
+    @pytest.mark.parametrize("factor", [np.inf, -np.inf, np.nan], ids=["inf", "-inf", "nan"])
+    def test_non_finite_factor_error_names_the_factor(self, factor):
+        """The error is about the factor, not the constructor's missing-samples hint."""
+        a, _, _ = _three_signals()
+        with pytest.raises(ValueError, match="Gain factor must be finite") as excinfo:
+            a * factor
+        assert f"non-finite value {factor}." in str(excinfo.value)
+        assert "missing samples" not in str(excinfo.value)
+        with pytest.raises(ValueError, match="Gain factor must be finite"):
+            a.gain(factor)
 
 
 class TestEquality:
