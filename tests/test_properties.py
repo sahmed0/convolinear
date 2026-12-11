@@ -1,4 +1,11 @@
-"""Property-based tests (Hypothesis) sealing the core invariants of the library."""
+"""Property-based tests (Hypothesis) for rules that should hold for any valid signal.
+
+Most of these tests check convolinear's own code. Three mostly check NumPy:
+
+- Parseval and linearity mainly test ``np.fft.rfft``. They are kept because they
+  would fail if ``coefficients`` stopped being the raw, unscaled rfft output.
+- Reversing twice mainly tests NumPy slicing, since ``reverse`` is just ``[::-1]``.
+"""
 
 import numpy as np
 import pytest
@@ -141,3 +148,50 @@ def test_concat_length_arithmetic(a_data, b_data, rate):
     joined = a.concat(b)
     assert len(joined) == len(a) + len(b)
     np.testing.assert_array_equal(joined.data[len(a) :], b.data)
+
+
+@given(
+    st.integers(0, 2**32 - 1),
+    st.integers(32, 1024),
+    st.integers(0, 2**16),
+    st.sampled_from([1, -1]),
+    rates,
+)
+def test_time_delay_recovers_integer_shift_either_polarity(seed, n, k_raw, sign, rate):
+    # Use random noise because Hypothesis often generates constant or repeating
+    # arrays. Those can match equally well at several shifts, so there is no
+    # single right answer.
+    # Use % to keep k between 0 and n // 4. Asking Hypothesis for a k in that
+    # range directly makes it pick 0 (no shift) far too often.
+    k = k_raw % (n // 4 + 1)
+    base_data = np.random.default_rng(seed).standard_normal(n)
+    base = Signal(base_data, rate)
+    shifted = Signal(sign * np.concatenate([np.zeros(k), base_data[: n - k]]), rate)
+    assert shifted.time_delay(base) == pytest.approx(k / rate)
+    assert base.time_delay(shifted) == pytest.approx(-k / rate)
+
+
+@given(
+    arrays(np.float64, st.integers(min_value=8, max_value=2048), elements=finite),
+    st.integers(0, 2**16),
+    st.integers(0, 2**16),
+    rates,
+)
+def test_band_limit_is_an_exact_brick_wall(data, i_raw, j_raw, rate):
+    spec = Signal(data, rate).fft()
+    # Use % to turn the two integers into valid bin indices. Asking Hypothesis for
+    # indices in range directly makes it pick a band holding only the 0 Hz bin
+    # far too often.
+    i, j = sorted((i_raw % len(spec), j_raw % len(spec)))
+    lo, hi = spec.frequencies[i], spec.frequencies[j]
+    bl = spec.band_limit(lo, hi)
+
+    inside = np.zeros(len(spec), dtype=bool)
+    inside[i : j + 1] = True
+    assert np.all(bl.coefficients[~inside] == 0)
+    np.testing.assert_array_equal(bl.coefficients[inside], spec.coefficients[inside])
+
+    # Nothing leaks back out of band through irfft -> rfft.
+    rt = bl.to_signal().fft().coefficients
+    tol = 1e-9 * max(1.0, float(np.max(np.abs(spec.coefficients))))
+    np.testing.assert_allclose(rt[~inside], 0, rtol=0, atol=tol)
