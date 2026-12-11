@@ -12,8 +12,12 @@ from convolinear import Signal, Spectrogram
 
 class TestSignalPlot:
     def test_returns_axes(self):
-        ax = Signal.sine(440, 0.1, 8000).plot()
+        sig = Signal.sine(440, 0.1, 8000)
+        ax = sig.plot()
         assert isinstance(ax, Axes)
+        line = ax.lines[0]
+        np.testing.assert_array_equal(line.get_xdata(), sig.time_axis)
+        np.testing.assert_array_equal(line.get_ydata(), sig.data)
 
     def test_title_and_xlabel_applied(self):
         ax = Signal.sine(440, 0.1, 8000).plot(title="My signal", xlabel="seconds")
@@ -28,8 +32,14 @@ class TestSignalPlot:
 
 class TestSpectrumPlot:
     def test_returns_axes(self):
-        ax = Signal.sine(440, 0.1, 8000).fft().plot(max_freq=1000, log_scale=True)
+        spec = Signal.sine(440, 0.1, 8000).fft()
+        ax = spec.plot(max_freq=1000, log_scale=True)
         assert isinstance(ax, Axes)
+        keep = spec.frequencies <= 1000
+        line = ax.lines[0]
+        np.testing.assert_array_equal(line.get_xdata(), spec.frequencies[keep])
+        np.testing.assert_array_equal(line.get_ydata(), spec.magnitudes[keep])
+        assert ax.get_yscale() == "log"
 
     def test_draws_on_supplied_axes(self):
         _, ax = plt.subplots()
@@ -39,12 +49,22 @@ class TestSpectrumPlot:
 
 class TestSpectrogramPlot:
     def test_returns_axes_db_scale(self):
-        ax = Signal.sine(440, 0.5, 8000).spectrogram().plot(db_scale=True)
+        spec = Signal.sine(440, 0.5, 8000).spectrogram()
+        ax = spec.plot(db_scale=True)
         assert isinstance(ax, Axes)
+        plotted = np.asarray(ax.collections[0].get_array())
+        assert plotted.shape == spec.shape
+        # Zeros are raised to a small floor so the log never gives -inf.
+        # The floor doesn't affect the loudest cell.
+        assert np.isfinite(plotted).all()
+        assert plotted.max() == pytest.approx(20 * np.log10(spec.magnitudes.max()))
 
     def test_returns_axes_linear_scale(self):
-        ax = Signal.sine(440, 0.5, 8000).spectrogram().plot(db_scale=False)
+        spec = Signal.sine(440, 0.5, 8000).spectrogram()
+        ax = spec.plot(db_scale=False)
         assert isinstance(ax, Axes)
+        plotted = np.asarray(ax.collections[0].get_array())
+        np.testing.assert_array_equal(plotted, spec.magnitudes)
 
     def test_draws_on_supplied_axes(self):
         _, ax = plt.subplots()
@@ -200,8 +220,12 @@ class TestSpectrogramDynamicRange:
 
 class TestPowerSpectrumPlot:
     def test_returns_axes(self):
-        ax = Signal.sine(50.0, 4.0, 1000.0).psd().plot()
+        psd = Signal.sine(50.0, 4.0, 1000.0).psd()
+        ax = psd.plot()
         assert isinstance(ax, Axes)
+        assert len(ax.lines) == 1
+        np.testing.assert_array_equal(ax.lines[0].get_ydata(), psd.power)
+        assert ax.get_yscale() == "log"
 
     def test_max_freq_limits_both_axes_together(self):
         """The frequency axis and the power values must be trimmed in step."""

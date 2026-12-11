@@ -13,9 +13,12 @@ WINDOW_NAMES = ["hann", "hamming", "blackman", "bartlett"]
 
 class TestFFT:
     def test_fft_returns_spectrum(self):
-        sig = Signal.sine(440, duration=1.0, sample_rate=8000)
+        sig = Signal.sine(440, duration=0.5, sample_rate=8000)
         spec = sig.fft()
         assert isinstance(spec, Spectrum)
+        assert spec.n_samples == 4000
+        assert spec.sample_rate == 8000
+        assert len(spec) == 4000 // 2 + 1
 
     def test_fft_detects_sine_frequency(self):
         """The FFT of a pure 440 Hz tone should peak at 440 Hz."""
@@ -142,18 +145,20 @@ class TestFFTWindowing:
     def test_all_windows_run_without_error(self, win):
         sig = Signal.sine(440, duration=0.1, sample_rate=8000)
         spec = sig.fft(window=win)
-        assert isinstance(spec, Spectrum)
+        assert spec.peak_frequency == pytest.approx(440)
 
     def test_window_case_insensitive(self):
         sig = Signal.sine(440, duration=0.1, sample_rate=8000)
         spec = sig.fft(window="HANN")
-        assert isinstance(spec, Spectrum)
+        np.testing.assert_array_equal(spec.magnitudes, sig.fft(window="hann").magnitudes)
 
 
 class TestSpectrumToSignal:
     def test_returns_signal_instance(self):
-        spec = Signal.sine(440, duration=1.0, sample_rate=8000).fft()
-        assert isinstance(spec.to_signal(), Signal)
+        sig = Signal.sine(440, duration=1.0, sample_rate=8000)
+        out = sig.fft().to_signal()
+        assert isinstance(out, Signal)
+        np.testing.assert_allclose(out.data, sig.data, rtol=0, atol=1e-12)
 
     def test_sample_rate_propagated(self):
         spec = Signal.sine(440, duration=1.0, sample_rate=8000).fft()

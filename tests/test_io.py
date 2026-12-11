@@ -276,10 +276,12 @@ class TestFromAudio:
         np.testing.assert_array_almost_equal(sig.data, data, decimal=5)
 
     def test_returns_signal_instance(self, tmp_path):
-        data = np.zeros(100)
-        path = self._write_audio(tmp_path, data, 1000, "zeros.wav")
+        data = np.linspace(-0.5, 0.5, 100)
+        path = self._write_audio(tmp_path, data, 1000, "ramp.wav")
         sig = Signal.from_audio(path)
         assert isinstance(sig, Signal)
+        assert sig.sample_rate == 1000
+        np.testing.assert_array_almost_equal(sig.data, data)
 
 
 class TestFromParquet:

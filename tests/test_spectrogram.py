@@ -11,7 +11,11 @@ class TestSpectrogram:
 
     def test_returns_spectrogram(self):
         sig = Signal.sine(1000, duration=1.0, sample_rate=8000)
-        assert isinstance(sig.spectrogram(), Spectrogram)
+        spec = sig.spectrogram()
+        assert isinstance(spec, Spectrogram)
+        assert spec.magnitudes.shape == (len(spec.frequencies), len(spec.times))
+        assert spec.frequencies[0] == 0
+        assert spec.frequencies[-1] == pytest.approx(8000 / 2)
 
     def test_rejects_zero_frequency_bins(self):
         with pytest.raises(ValueError, match="at least one frequency bin"):
@@ -73,7 +77,10 @@ class TestSpectrogram:
     def test_segment_longer_than_signal_is_clamped(self):
         sig = Signal.sine(1000, duration=0.01, sample_rate=8000)  # 80 samples
         spec = sig.spectrogram(segment_length=1024)
-        assert isinstance(spec, Spectrogram)
+        # Clamped to one 80-sample segment: 80 // 2 + 1 bins in a single frame.
+        assert spec.magnitudes.shape == (len(spec.frequencies), len(spec.times)) == (41, 1)
+        assert spec.frequencies[0] == 0
+        assert spec.frequencies[-1] == pytest.approx(8000 / 2)
 
     def test_unknown_window_raises(self):
         sig = Signal.sine(1000, duration=0.1, sample_rate=8000)

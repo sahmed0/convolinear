@@ -10,7 +10,11 @@ from convolinear import PowerSpectrum, Signal
 class TestPSD:
     def test_returns_power_spectrum(self):
         sig = Signal.noise(duration=2.0, sample_rate=1000, seed=0)
-        assert isinstance(sig.psd(), PowerSpectrum)
+        ps = sig.psd(segment_length=256)
+        assert isinstance(ps, PowerSpectrum)
+        assert ps.frequencies[0] == 0
+        assert ps.frequencies[-1] == pytest.approx(1000 / 2)
+        assert len(ps) == 256 // 2 + 1
 
     def test_parseval_total_power(self):
         """Integrating the PSD over frequency recovers the signal's mean power.
@@ -124,8 +128,12 @@ class TestInRange:
 
 class TestPlot:
     def test_returns_axes(self):
-        sig = Signal.noise(duration=2.0, sample_rate=1000, seed=0)
-        assert isinstance(sig.psd().plot(), Axes)
+        ps = Signal.noise(duration=2.0, sample_rate=1000, seed=0).psd()
+        ax = ps.plot()
+        assert isinstance(ax, Axes)
+        assert len(ax.lines) == 1
+        np.testing.assert_array_equal(ax.lines[0].get_ydata(), ps.power)
+        assert ax.get_yscale() == "log"
 
     def test_draws_on_provided_axes(self):
         import matplotlib.pyplot as plt

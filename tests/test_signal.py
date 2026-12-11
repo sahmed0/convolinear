@@ -216,11 +216,12 @@ class TestSignalTransformations:
 
     def test_chaining(self):
         """Verify the fluent API actually works."""
-        result = (
-            Signal.sine(1000, duration=0.5, sample_rate=8000).gain(0.5).normalize().trim(0.1, 0.4)
-        )
-        assert isinstance(result, Signal)
+        # One slow cycle, so the values show which part of the signal trim kept.
+        sig = Signal.sine(2, duration=0.5, sample_rate=8000)
+        result = sig.gain(0.5).normalize().trim(0.1, 0.4)
         assert result.duration == pytest.approx(0.3)
+        # The tone peaks at exactly 1, so normalize undoes the gain; trim keeps 0.1-0.4 s.
+        np.testing.assert_allclose(result.data, sig.data[800:3200], rtol=0, atol=1e-12)
 
 
 class TestFiltering:
@@ -247,11 +248,17 @@ class TestFiltering:
             sig.lowpass(cutoff=5000)  # above Nyquist (4000 Hz)
 
     def test_bandpass(self):
-        sig = Signal.sine(440, duration=0.5, sample_rate=8000)
-        filtered = sig.bandpass(low=300, high=600)
-        assert isinstance(filtered, Signal)
-        # Energy should be preserved roughly since 440 Hz is in the band
-        assert np.std(filtered.data) > 0.5 * np.std(sig.data)
+        """A tone inside the band survives; tones either side of it are removed."""
+        mid = slice(1000, 3000)  # away from the filtfilt edge transients
+
+        def rms_ratio(freq: float) -> float:
+            sig = Signal.sine(freq, duration=0.5, sample_rate=8000)
+            filtered = sig.bandpass(low=300, high=600)
+            return float(np.sqrt(np.mean(filtered.data[mid] ** 2) / np.mean(sig.data[mid] ** 2)))
+
+        assert rms_ratio(440) > 0.9
+        assert rms_ratio(100) < 0.01
+        assert rms_ratio(2000) < 0.01
 
     def test_cutoff_gain_is_minus_6_db_by_design(self):
         """Forward-backward filtering squares the response: -3.01 dB becomes -6.02 dB
@@ -541,8 +548,10 @@ class TestMixing:
 
     def test_add_returns_signal_instance(self):
         a = Signal(np.array([1.0]), sample_rate=1)
-        b = Signal(np.array([1.0]), sample_rate=1)
-        assert isinstance(a + b, Signal)
+        b = Signal(np.array([2.5]), sample_rate=1)
+        mixed = a + b
+        assert isinstance(mixed, Signal)
+        np.testing.assert_array_equal(mixed.data, [3.5])
 
 
 class TestConcat:
@@ -846,7 +855,8 @@ class TestFades:
     def test_fade_in_beyond_signal_length_no_error(self):
         sig = Signal(np.ones(10), sample_rate=10)
         out = sig.fade_in(999.0)  # duration >> signal length
-        assert isinstance(out, Signal)
+        # The fade is capped at the signal's length, so it covers every sample.
+        np.testing.assert_allclose(out.data, np.linspace(0.0, 1.0, 10), rtol=0, atol=1e-12)
 
     def test_fade_out_last_sample_is_zero(self):
         sig = Signal(np.ones(1000), sample_rate=1000)
@@ -856,7 +866,7 @@ class TestFades:
     def test_fade_out_beyond_signal_length_no_error(self):
         sig = Signal(np.ones(10), sample_rate=10)
         out = sig.fade_out(999.0)
-        assert isinstance(out, Signal)
+        np.testing.assert_allclose(out.data, np.linspace(1.0, 0.0, 10), rtol=0, atol=1e-12)
 
     def test_fade_in_on_float_noise_boundary(self):
         """0.29 s at 100 Hz is a 29-sample ramp; it used to be 28, so data[27] was 1.0."""
@@ -872,8 +882,13 @@ class TestFades:
     def test_fade_in_out_chain(self):
         sig = Signal.sine(440, duration=1.0, sample_rate=8000)
         out = sig.fade_in(0.05).fade_out(0.05)
-        assert isinstance(out, Signal)
         assert len(out) == len(sig)
+        n = 400  # 0.05 s at 8 kHz
+        ramp = np.linspace(0.0, 1.0, n)
+        np.testing.assert_allclose(out.data[:n], sig.data[:n] * ramp, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(out.data[-n:], sig.data[-n:] * ramp[::-1], rtol=0, atol=1e-12)
+        # The fades don't touch the middle, so it must match exactly.
+        np.testing.assert_array_equal(out.data[n:-n], sig.data[n:-n])
 
 
 class TestBandstop:
@@ -900,9 +915,12 @@ class TestBandstop:
         with pytest.raises(ValueError, match="out of range"):
             sig.bandstop(900, 5000)  # 5000 Hz > Nyquist (4000 Hz)
 
-    def test_bandstop_returns_signal(self):
+    def test_bandstop_preserves_length_and_removes_tone(self):
         sig = Signal.sine(440, duration=0.1, sample_rate=8000)
-        assert isinstance(sig.bandstop(300, 600), Signal)
+        out = sig.bandstop(300, 600)
+        assert len(out) == len(sig)
+        mid = slice(200, 600)  # away from the filtfilt edge transients
+        assert np.max(np.abs(out.data[mid])) < 0.01
 
 
 class TestWindow:
@@ -928,14 +946,22 @@ class TestWindow:
         sig = Signal.sine(440, duration=0.1, sample_rate=8000)
         np.testing.assert_array_equal(sig.window().data, sig.window("hann").data)
 
-    @pytest.mark.parametrize("win", ["hann", "hamming", "blackman", "bartlett"])
-    def test_all_windows_run(self, win):
+    @pytest.mark.parametrize(
+        ("win", "taper"),
+        [
+            ("hann", np.hanning),
+            ("hamming", np.hamming),
+            ("blackman", np.blackman),
+            ("bartlett", np.bartlett),
+        ],
+    )
+    def test_all_windows_run(self, win, taper):
         sig = Signal.sine(440, duration=0.1, sample_rate=8000)
-        assert isinstance(sig.window(win), Signal)
+        np.testing.assert_array_equal(sig.window(win).data, sig.data * taper(len(sig)))
 
     def test_window_case_insensitive(self):
         sig = Signal.sine(440, duration=0.1, sample_rate=8000)
-        assert isinstance(sig.window("HANN"), Signal)
+        np.testing.assert_array_equal(sig.window("HANN").data, sig.window("hann").data)
 
     def test_unknown_window_raises(self):
         sig = Signal.sine(440, duration=0.1, sample_rate=8000)
@@ -990,7 +1016,7 @@ class TestConvolve:
         a = Signal(np.array([1.0, 2.0, 3.0]), sample_rate=4)
         b = Signal(np.array([1.0, 0.0]), sample_rate=4)
         out = a.convolve(b)
-        assert isinstance(out, Signal)
+        np.testing.assert_allclose(out.data, np.convolve(a.data, b.data), rtol=0, atol=1e-12)
         assert out.sample_rate == 4
 
     def test_preserves_sample_rate(self):
