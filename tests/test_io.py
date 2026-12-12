@@ -283,6 +283,15 @@ class TestFromAudio:
         assert sig.sample_rate == 1000
         np.testing.assert_array_almost_equal(sig.data, data)
 
+    def test_double_precision_wav_keeps_full_precision(self, tmp_path):
+        """A 64-bit float file loads exactly, not rounded to 32-bit floats."""
+        import soundfile as sf
+
+        data = np.array([0.1, -0.3, 1 / 3])
+        path = str(tmp_path / "double.wav")
+        sf.write(path, data, 8000, subtype="DOUBLE")
+        np.testing.assert_array_equal(Signal.from_audio(path).data, data)
+
 
 class TestFromParquet:
     def _write_parquet(self, tmp_path, df) -> str:

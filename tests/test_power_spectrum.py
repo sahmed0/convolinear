@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
+from scipy import signal as scipy_signal
 
 from convolinear import PowerSpectrum, Signal
 
@@ -15,6 +16,23 @@ class TestPSD:
         assert ps.frequencies[0] == 0
         assert ps.frequencies[-1] == pytest.approx(1000 / 2)
         assert len(ps) == 256 // 2 + 1
+
+    @pytest.mark.parametrize("window", ["hann", "hamming", "blackman", "bartlett"])
+    @pytest.mark.parametrize("overlap", [0.0, 0.5])
+    def test_matches_welch_for_each_window_and_overlap(self, window, overlap):
+        """psd() is SciPy's Welch estimate, so window and overlap must both reach it."""
+        sig = Signal.noise(duration=2.0, sample_rate=1000, seed=0)
+        ps = sig.psd(segment_length=256, overlap=overlap, window=window)
+        freqs, power = scipy_signal.welch(
+            sig.data,
+            fs=1000,
+            window=window,
+            nperseg=256,
+            noverlap=int(256 * overlap),
+            scaling="density",
+        )
+        np.testing.assert_allclose(ps.frequencies, freqs, rtol=1e-12)
+        np.testing.assert_allclose(ps.power, power, rtol=1e-12)
 
     def test_parseval_total_power(self):
         """Integrating the PSD over frequency recovers the signal's mean power.

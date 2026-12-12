@@ -225,6 +225,13 @@ class TestDerivedProperties:
         # No spurious energy anywhere else.
         assert np.all(spec.magnitudes[1:] < 1e-9)
 
+    def test_magnitudes_nyquist_only_signal(self):
+        # Alternating +1, -1 is a tone at exactly Nyquist. Like DC, it isn't doubled.
+        spec = Signal(np.tile([1.0, -1.0], 32), sample_rate=8000.0).fft()
+        assert spec.frequencies[-1] == 4000.0
+        assert spec.magnitudes[-1] == pytest.approx(1.0)
+        assert np.all(spec.magnitudes[:-1] < 1e-9)
+
     def test_magnitudes_are_a_fresh_writable_copy(self):
         spec = Signal.sine(500, duration=0.1, sample_rate=8000).fft()
         mags = spec.magnitudes
@@ -263,6 +270,14 @@ class TestBandLimitBrickWall:
         assert len(sub) == len(spec)
         out_of_band = (sub.frequencies < 100) | (sub.frequencies > 1000)
         assert np.all(sub.magnitudes[out_of_band] == 0.0)
+
+    def test_keeps_the_window_scale(self):
+        """A windowed spectrum keeps its magnitudes inside the band."""
+        spec = Signal.sine(500, duration=1.0, sample_rate=8000).fft(window="hann")
+        sub = spec.band_limit(400, 600)
+        in_band = (spec.frequencies >= 400) & (spec.frequencies <= 600)
+        np.testing.assert_array_equal(sub.magnitudes[in_band], spec.magnitudes[in_band])
+        assert sub.peak_magnitude == pytest.approx(1.0)
 
     def test_in_range_alias_is_gone(self):
         """No alias exists for Spectrum.in_range after rename to band_limit."""

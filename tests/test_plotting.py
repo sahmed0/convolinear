@@ -71,6 +71,17 @@ class TestSpectrogramPlot:
         returned = Signal.sine(440, 0.5, 8000).spectrogram().plot(ax=ax)
         assert returned is ax
 
+    def test_axes_are_in_seconds_and_hz(self):
+        """Each cell is centred on its frame time and bin frequency."""
+        spec = Signal.sine(100, 1.0, 1000).spectrogram(segment_length=100)
+        ax = spec.plot()
+        dt = spec.times[1] - spec.times[0]
+        df = spec.frequencies[1] - spec.frequencies[0]
+        assert ax.get_xlim() == pytest.approx((spec.times[0] - dt / 2, spec.times[-1] + dt / 2))
+        assert ax.get_ylim() == pytest.approx(
+            (spec.frequencies[0] - df / 2, spec.frequencies[-1] + df / 2)
+        )
+
     def test_max_freq_masks_frequency_rows_not_time_columns(self):
         """max_freq selects rows (axis 0); the time axis must survive intact.
 

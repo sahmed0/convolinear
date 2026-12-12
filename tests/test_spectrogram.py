@@ -56,11 +56,30 @@ class TestSpectrogram:
         dominant = np.median(spec.peak_frequency_over_time())
         assert dominant == pytest.approx(1000, abs=20)
 
-    def test_magnitude_scaling_matches_fft_convention(self):
-        """A unit-amplitude sine should read magnitude ~1 (like Signal.fft)."""
-        sig = Signal.sine(1000, duration=1.0, sample_rate=8000, amplitude=1.0)
+    @pytest.mark.parametrize("amplitude", [1.0, 0.25])
+    def test_magnitude_scaling_matches_fft_convention(self, amplitude):
+        """A sine reads its own amplitude (like Signal.fft), not its amplitude squared."""
+        sig = Signal.sine(1000, duration=1.0, sample_rate=8000, amplitude=amplitude)
         spec = sig.spectrogram(segment_length=512)
-        assert float(spec.magnitudes.max()) == pytest.approx(1.0, abs=0.1)
+        assert float(spec.magnitudes.max()) == pytest.approx(amplitude, rel=1e-3)
+
+    def test_nyquist_row_is_not_doubled(self):
+        """A tone at exactly Nyquist reads 1, like in Signal.fft.
+
+        Only the bins between DC and Nyquist are doubled. The DC row can't be
+        checked the same way, because each segment has its mean removed.
+        """
+        sig = Signal(np.tile([1.0, -1.0], 400), sample_rate=800)
+        spec = sig.spectrogram(segment_length=100)
+        np.testing.assert_allclose(spec.magnitudes[-1], 1.0, rtol=1e-9)
+
+    @pytest.mark.parametrize(("overlap", "n_frames"), [(0.0, 10), (0.5, 19), (0.75, 37)])
+    def test_overlap_sets_the_frame_step(self, overlap, n_frames):
+        sig = Signal.noise(duration=1.0, sample_rate=1000, seed=0)
+        spec = sig.spectrogram(segment_length=100, overlap=overlap)
+        assert len(spec.times) == n_frames
+        # Each frame starts (1 - overlap) segments after the previous one.
+        np.testing.assert_allclose(np.diff(spec.times), (1 - overlap) * 100 / 1000)
 
     def test_tracks_chirp_upward(self):
         """A rising chirp's dominant frequency should increase over time."""

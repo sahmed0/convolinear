@@ -1128,6 +1128,15 @@ class TestCorrelate:
         a = Signal(np.concatenate([np.zeros(30), base[:-30]]), sample_rate=sr)
         assert a.time_delay(base) == pytest.approx(0.03, abs=1e-6)
 
+    def test_time_delay_finds_delays_longer_than_half_the_signal(self):
+        """Every lag is searched, not just those within half a signal of zero."""
+        sr = 1000
+        base = np.random.default_rng(3).standard_normal(1000)
+        a = Signal(np.concatenate([np.zeros(700), base[:300]]), sample_rate=sr)
+        b = Signal(base, sample_rate=sr)
+        assert a.time_delay(b) == pytest.approx(0.7)
+        assert b.time_delay(a) == pytest.approx(-0.7)
+
     def test_mismatched_sample_rate_raises(self):
         a = Signal(np.ones(5), sample_rate=8000)
         b = Signal(np.ones(3), sample_rate=44100)
