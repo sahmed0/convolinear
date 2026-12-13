@@ -28,10 +28,11 @@ _NON_FINITE_HINT = (
 
 
 def _is_real_scalar(value: object) -> TypeGuard[numbers.Real]:
-    """Whether ``value`` is a real number that Signal's operators accept.
+    """Whether ``value`` is a real number that Signal's operators and ``gain()`` accept.
 
     Accepts Python and NumPy ints and floats. Rejects bools, because
-    ``sig * True`` is almost certainly a mistake.
+    ``sig * True`` is almost certainly a mistake. Also rejects complex numbers
+    and arrays, including 0-d arrays.
     """
     return isinstance(value, numbers.Real) and not isinstance(value, bool)
 
@@ -766,13 +767,29 @@ class Signal:
         """Multiply the signal by a constant (in linear scale).
 
         Raises:
+            TypeError: if ``factor`` is a bool or is not a real number (a
+                complex number or an array, for example).
             ValueError: if ``factor`` is NaN or infinite.
         """
+        # Without this check, math.isfinite would accept a NumPy complex scalar with only a
+        # ComplexWarning. The product would then be complex, and the constructor's float
+        # conversion would silently drop the imaginary part. Bools and arrays are rejected
+        # to match the * operator.
+        if not _is_real_scalar(factor):
+            hint = (
+                " To scale by a per-sample envelope, use Signal(sig.data * env, sig.sample_rate)."
+                if isinstance(factor, np.ndarray)
+                else ""
+            )
+            raise TypeError(
+                "Gain factor must be a real number (an int or a float, not a bool); "
+                f"got {type(factor).__name__}.{hint}"
+            )
         # checked here so the error names the factor; otherwise the constructor's
         # non-finite check fires with a hint about missing samples
         if not math.isfinite(factor):
             raise ValueError(f"Gain factor must be finite; got the non-finite value {factor}.")
-        return Signal(self.data * factor, self.sample_rate)
+        return Signal(self.data * float(factor), self.sample_rate)
 
     def gain_db(self, db: float) -> Signal:
         """Apply gain in decibels. +6dB doubles amplitude, -6dB halves it."""

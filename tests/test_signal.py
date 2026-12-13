@@ -662,6 +662,32 @@ class TestOperators:
         with pytest.raises(ValueError, match="Gain factor must be finite"):
             a.gain(factor)
 
+    @pytest.mark.parametrize(
+        "factor",
+        [1j, np.complex128(1j), np.complex128(2), True, np.array(2.0), np.array([2.0])],
+        ids=["complex", "np-complex", "np-complex-real", "bool", "0d-array", "1-element-array"],
+    )
+    def test_gain_rejects_non_real_scalar_factor(self, factor):
+        """gain() raises TypeError for complex, bool and array factors.
+
+        Without the check, a NumPy complex scalar passes math.isfinite with only a
+        warning and its imaginary part is silently dropped, so gain(np.complex128(1j))
+        returns zeros."""
+        a, _, _ = _three_signals()
+        with pytest.raises(TypeError, match="Gain factor must be a real number"):
+            a.gain(factor)
+
+    @pytest.mark.parametrize(
+        "factor",
+        [np.int64(3), np.float32(0.5), np.float64(2.0)],
+        ids=["np-int64", "np-float32", "np-float64"],
+    )
+    def test_gain_accepts_numpy_real_scalars(self, factor):
+        """The * operator converts to float before calling gain(), so this is the only
+        test that passes NumPy scalars to gain() directly."""
+        a, _, _ = _three_signals()
+        assert a.gain(factor) == Signal(a.data * float(factor), a.sample_rate)
+
 
 class TestEquality:
     """Tests for exact __eq__ and the deliberate lack of __hash__."""
