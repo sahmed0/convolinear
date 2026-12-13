@@ -5,6 +5,128 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+A breaking correctness release. Every path that used to return a silently wrong answer - NaN
+samples, gapped timestamps, a correlation with the wrong time axis, a time delay read off the
+wrong peak - now either returns the right answer or raises an error that says what to do. As in
+0.2.0, there are no compatibility shims; the migration table at the end of this section maps each
+0.2 call site to its 0.3 form.
+
+### Breaking changes
+
+- **`Signal.correlate()` returns a `Correlation`** instead of a `Signal`. A `Signal` has a time
+  axis that starts at zero, but index 0 of a full cross-correlation is lag `-(len(other) - 1)`
+  samples, so every time read off the old result was wrong. `Correlation` carries `lags` (in
+  seconds, correct in all three modes), `values`, `sample_rate`, `peak_lag`, `peak_value` and
+  `plot()`. Read `.values` where you read `.data`, and use `.lags` as the axis.
+- **`Spectrum.in_range()` is now `Spectrum.band_limit()`.** It zeroes out-of-band bins and keeps
+  the full axis, which is band-limiting, not selecting a range; `PowerSpectrum.in_range()` does
+  select a range, and keeps its name. There is no alias: rename the call.
+- **Non-finite values are rejected by every constructor.** `Signal`, `Spectrum`, `PowerSpectrum`,
+  `Spectrogram` and `Correlation` raise `ValueError` on NaN or inf, and the message gives the
+  count and the index of the first one. Before, a single NaN propagated silently into every
+  filter, FFT and peak. `Spectrum` also rejects a non-finite or non-positive `scale`. Drop or
+  interpolate missing values before constructing a signal, e.g. `series.interpolate()`.
+- **Inferred sample rates require uniformly spaced timestamps, and use the mean interval.**
+  `from_csv`, `from_parquet` and `from_pandas` raise if any interval differs from the mean by more
+  than half of it, which is a missing or extra sample, not jitter; the error names the worst
+  interval and its rows. 0.2.1 took the median interval and silently compressed time across gaps.
+  Rates also change slightly for jittered or quantised timestamps, and correctly so: 360 Hz data
+  with millisecond timestamps now reads 360.008 Hz, not 333.3 Hz. Resample gapped data onto a
+  uniform grid, or pass `sample_rate=` explicitly.
+- **Signals are unhashable.** `==` now compares values (see Added), and value equality on a
+  container of floats follows the NumPy and pandas convention of being unhashable. `hash(sig)`,
+  sets, dict keys and `functools.lru_cache` on Signal arguments raise `TypeError`. Key by a
+  label, such as the file path, instead. Don't key by `id(sig)`: Python reuses the id once a
+  Signal is freed, so a cache can return the wrong result.
+- **Public classes are `@final`.** `Signal`, `Spectrum`, `PowerSpectrum`, `Spectrogram`,
+  `Correlation` and `PeakResult` are closed by design, and the classmethods are now annotated as
+  returning `Signal` and `Spectrum` (they returned `Self` in 0.2.1). Runtime behaviour is
+  unchanged, but mypy now reports an error on a subclass. Wrap a `Signal` instead of subclassing
+  it.
+- **Filter `order` must be an integer >= 1.** 0.2.1 silently accepted floats such as `4.0` (and
+  `np.float64(4)`) and bools such as `True` (order 1). These now raise, as does `order=0`, which
+  used to return the input unchanged. Pass an int: `order=4`, or `order=int(x)`.
+
+### Fixed
+
+- Median-based rate inference gave wrong rates for quantised timestamps: 360 Hz data logged with
+  millisecond timestamps read as 333.3 Hz, so a 10 Hz tone came out at 9.26 Hz.
+- `time_delay()` gave the wrong lag for polarity-inverted echoes, because it took the largest
+  positive correlation. It now takes the peak of the absolute correlation, and `peak_value` keeps
+  its sign, so a negative value tells you the echo was inverted.
+- Short signals leaked SciPy's `padlen` error from the filters. Each filter now raises its own
+  error with the minimum length, e.g. `lowpass() with order 4 needs at least 16 samples, but this
+  signal has 15.`
+- `order=0` silently returned the input, and unsigned NumPy integer orders such as `np.uint16(4)`
+  failed inside SciPy with `Array contains complex value with no matching conjugate.`
+- `trim`, `fade_in` and `fade_out` came up one sample short on floating-point edge cases:
+  `0.29 * 100` is `28.999999999999996`, so `trim(0, 0.29)` at 100 Hz kept 28 samples. Products
+  within floating-point noise of an integer now count as that integer.
+- `fft(window=...)` returned NaN magnitudes for 2-sample signals.
+- `resample()` rang at the edges of non-periodic data: on a ramp plus a 50 Hz sine resampled
+  from 8 kHz to 4 kHz, the edge error drops from 0.125 to 0.0012.
+- `from_pandas` gave a confusing error for unsorted indexes (`Sample rate must be a finite
+  positive number, got -1.0.` for a reversed numeric index), and silently accepted an unsorted
+  `DatetimeIndex` and duplicate timestamps. All of these now raise `Timestamps must be strictly
+  increasing.`
+- An empty CSV with a time column raised `IndexError`; it now raises `ValueError` saying that at
+  least 2 rows are needed.
+
+### Changed
+
+- `fft()` uses SciPy's periodic windows, which are correct for spectral analysis and match
+  `spectrogram()` and `psd()`. `window()` keeps NumPy's symmetric windows, because a waveform taper
+  should reach zero at both ends. Windowed magnitudes shift slightly (an off-bin Hann peak reads
+  0.8488 instead of 0.8491).
+- `resample()` is polyphase (`scipy.signal.resample_poly` with `padtype="line"`) when the rate
+  ratio reduces to a fraction with numerator and denominator both at most 1000, and falls back to
+  the FFT method otherwise. Output lengths are unchanged; output values change.
+- `window()` is typed `WindowName`, like `fft`, `spectrogram` and `psd`.
+- `gain()` rejects a NaN or infinite factor with `Gain factor must be finite; got the non-finite
+  value inf.`; 0.2.1 silently returned a signal of NaN or inf samples. A complex
+  factor (Python or NumPy), which used to return a silently wrong all-zero signal for a pure
+  imaginary gain, an array factor, which was never documented, and a bool, which `sig * True`
+  already rejects, now raise `TypeError`. To scale by an envelope, use
+  `Signal(sig.data * env, sig.sample_rate)`.
+- The mismatched-sample-rate error from `time_delay()` now reads `Cannot correlate signals ...`,
+  because `time_delay()` delegates to `correlate()`.
+- `ndarray + sig` and NumPy ufuncs such as `np.sin(sig)` raise `TypeError`. Neither worked
+  before; apply ufuncs to `sig.data`.
+
+### Added
+
+- `Correlation`, the result type of `Signal.correlate()`, with a true lag axis. See Breaking
+  changes.
+- `Spectrogram.plot(dynamic_range=N)` colours only the top N dB below the loudest point shown, and
+  draws anything quieter in the darkest colour. Without it, the colours stretch from the quietest
+  point to the loudest, so in a noisy recording the background noise is drawn bright and can hide
+  the signal. It needs `db_scale=True` and must be passed by name. A loud band cut off with
+  `max_freq` won't set the scale, but one hidden with `ax.set_ylim` will. Quiet values are
+  normally clipped 120 dB below the peak, and a wider range moves that limit down to match. Calls
+  that leave it out draw exactly as before.
+- `sum()` on a list of signals, because `0 + sig` returns `sig`. Type checkers see the result of
+  `sum(signals)` as `Signal | Literal[0]`; typed code should write `sum(rest, start=first)`,
+  which types as `Signal`.
+- Scalar `*` on `Signal`, in either order: `sig * 2` and `2 * sig` are `sig.gain(2)`.
+- Exact `==` on `Signal`: same sample rate and identical samples. An FFT round trip changes
+  samples by about 1e-15 of the peak, so when you mean "close", compare `.data` with
+  `np.testing.assert_allclose` and a small `atol`.
+
+### Migration from 0.2
+
+| 0.2.x | 0.3.0 |
+|---|---|
+| `spec.in_range(lo, hi)` on a `Spectrum` | `spec.band_limit(lo, hi)` |
+| `sig.correlate(x).data` | `sig.correlate(x).values`; the lag axis is `.lags` |
+| Signal methods on a correlation result | `Signal(corr.values, corr.sample_rate)` rebuilds the 0.2 object |
+| Loading data containing NaN | drop or interpolate first, e.g. `series.interpolate()` |
+| Loading gapped timestamps | resample onto a uniform grid, or pass `sample_rate=` explicitly |
+| Signals as dict keys, in sets, or as `lru_cache` arguments | key by a label, such as the file path |
+| Subclassing `Signal` (mypy now errors) | wrap a `Signal` instead |
+| `lowpass(..., order=4.0)` or another float/bool order | pass an int: `order=4`, or `order=int(x)` |
+
 ## [0.2.1] - 2026-10-04
 
 A documentation and packaging release. No API or behaviour changes; every 0.2.0 call site keeps

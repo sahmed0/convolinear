@@ -52,10 +52,11 @@ def rate_from_elapsed(elapsed: npt.NDArray[np.float64]) -> float:
     """Infer a sample rate in Hz from timestamps, rejecting non-uniform spacing.
 
     ``elapsed`` holds the timestamps in seconds, in row order, relative to any
-    origin. The rate is the mean rate ``(n - 1) / (last - first)``, which stays
-    exact when timestamps are quantised: 360 Hz data with millisecond
-    timestamps has intervals of 3, 3, 2, 3, ... ms, and the typical (most
-    common) interval of 3 ms would give 333.3 Hz.
+    origin. The rate is the mean rate ``(n - 1) / (last - first)``. Quantised
+    timestamps shift the span by at most one quantisation step, so the rate
+    stays close to the true one: 10 s of 360 Hz data with millisecond
+    timestamps (intervals of 3, 3, 2, 3, ... ms) reads 360.008 Hz, while the
+    typical (most common) interval of 3 ms would give 333.3 Hz.
 
     An interval that differs from the mean by more than 50% is a
     missing or extra sample, not jitter, so it raises. The offending interval
