@@ -128,11 +128,14 @@ The full walkthrough, including how `temps` is generated, is in
   or generated tones, noise and arbitrary functions. Sample rates are inferred from dated data.
 - **Transform** - normalize, trim, gain, concat, resample, window, remove DC, reverse, clip, fade.
 - **Filter** - Butterworth lowpass, highpass, bandpass and bandstop.
-- **Analyse** - convolution and correlation, time-delay estimation, peak detection.
+- **Analyse** - convolution, peak detection, and correlation that returns a `Correlation` with a
+  true lag axis in seconds. Time-delay estimation survives polarity inversion.
 - **Frequency domain** - `fft()` returns a `Spectrum` of raw complex coefficients that inverts
   losslessly; `psd()` gives a Welch power spectral density; `spectrogram()` shows how content
   evolves over time.
 - **Plot** - one-call matplotlib views of any signal, spectrum, PSD or spectrogram.
+- **Fail loudly** - NaN and inf are rejected at construction, gapped timestamps raise instead of
+  silently compressing time, and filters state their minimum signal length.
 
 ## Documentation
 

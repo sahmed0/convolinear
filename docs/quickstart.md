@@ -27,8 +27,10 @@ rate is fractional.
 ## 2. Generate tones, mix them, find the peaks
 
 `+` mixes two signals by adding their samples; if they differ in length, the shorter one is
-zero-padded. `top_n` returns true spectral peaks - local maxima found with
-`scipy.signal.find_peaks` - not just the largest bins.
+zero-padded. `sum(signals)` also works, because `0 + sig` returns `sig`. Type checkers see its
+result as `Signal | Literal[0]`, so typed code that calls a method on the sum should write
+`sum(rest, start=first)`, which types as `Signal`. `top_n` returns true spectral peaks - local
+maxima found with `scipy.signal.find_peaks` - not just the largest bins.
 
 ```python
 from convolinear import Signal
@@ -118,6 +120,19 @@ back = sig.remove_dc().to_dataframe(value_column="voltage", time_index=True)
 
 `Signal.from_csv("sensor_log.csv", value_column="voltage", time_column="timestamp")` does the same
 in one step.
+
+## What a Signal accepts
+
+`convolinear` raises rather than return a quietly wrong answer, so a few inputs that other tools
+let through are rejected up front:
+
+- **Samples must be finite.** NaN or inf anywhere raises, and the error says where the first one
+  is. Drop or interpolate missing values first, for example with `series.interpolate()`.
+- **Inferred sample rates need uniformly spaced timestamps.** An interval that differs from the
+  mean by more than half of it is a missing or extra sample, and loading raises. Pass
+  `sample_rate=` to override the inference.
+- **Each filter needs a minimum number of samples.** The default order-4 `lowpass` needs 16, and
+  the error names the minimum for the order and filter you asked for.
 
 ## Filter semantics
 

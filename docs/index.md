@@ -94,6 +94,9 @@ voice = raw.highpass(80).bandpass(300, 3400).normalize()
 full = raw.lowpass(8000).normalize()
 ```
 
+Signals support a few operators: `+` mixes two signals, `*` scales by a number, `sum()` works on
+a list of signals, and `==` compares samples and sample rate exactly.
+
 ### The five types
 
 | Type | Domain | Produced by |
@@ -105,8 +108,8 @@ full = raw.lowpass(8000).normalize()
 | [`Correlation`](api/correlation.md) | Lag (seconds x correlation) | `Signal.correlate()` |
 
 A `Spectrum` holds the raw complex FFT coefficients, so it inverts losslessly:
-`sig.fft().to_signal()` returns `sig`. Magnitude, phase and power are derived views over those
-coefficients.
+`sig.fft().to_signal()` returns `sig` to floating-point precision. Magnitude, phase and power are
+derived views over those coefficients.
 
 Sample rates are floats, and rates below 1 Hz are fully supported - one sample per day is
 `sample_rate=1/86400`.
