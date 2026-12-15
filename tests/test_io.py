@@ -8,6 +8,48 @@ import pytest
 from convolinear import Signal
 
 
+def _stream_after_prefix(payload: bytes) -> io.BytesIO:
+    """A stream holding ``payload`` after 64 other bytes, positioned at ``payload``.
+
+    Without buffering, SciPy's WAV and MAT readers, pyarrow and libsndfile (for
+    FLAC) all fail on this stream. The prefix is 64 bytes because SciPy's WAV
+    reader only fails when the offset is at least the size of the sample data
+    plus 8 bytes. NumPy reads .npy and .npz at any offset, so the
+    ``from_numpy()`` tests only check the documented behaviour.
+    """
+    prefix = bytes(64)
+    buf = io.BytesIO(prefix + payload)
+    buf.seek(len(prefix))
+    return buf
+
+
+class _UnseekableSource(io.RawIOBase):
+    """A read-only stream that cannot seek, like a socket or an HTTP body."""
+
+    def __init__(self, payload: bytes):
+        self._buf = io.BytesIO(payload)
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        return self._buf.readinto(b)
+
+
+class _UnseekableSink(io.RawIOBase):
+    """A write-only stream that cannot seek, like a socket or a zip entry."""
+
+    def __init__(self):
+        self.received = bytearray()
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        self.received += b
+        return len(b)
+
+
 class TestFromCSV:
     def _write_csv(self, tmp_path, rows: str) -> str:
         p = tmp_path / "test.csv"
@@ -101,6 +143,45 @@ class TestFromNumpy:
         with pytest.raises(ValueError, match="out of range"):
             Signal.from_numpy(arr, sample_rate=10, column=5)
 
+    def test_reads_npy_file_object_from_current_position(self):
+        arr = np.array([[1.0, 10.0], [2.0, 20.0]])
+        npy = io.BytesIO()
+        np.save(npy, arr)
+        buf = _stream_after_prefix(npy.getvalue())
+        sig = Signal.from_numpy(buf, sample_rate=50, column=1)
+        np.testing.assert_array_equal(sig.data, [10.0, 20.0])
+        assert not buf.closed
+
+    def test_reads_npz_file_object_first_array(self):
+        npz = io.BytesIO()
+        np.savez(npz, first=np.array([1.0, 2.0]), second=np.array([3.0]))
+        sig = Signal.from_numpy(_stream_after_prefix(npz.getvalue()), sample_rate=50)
+        np.testing.assert_array_equal(sig.data, [1.0, 2.0])
+
+    def test_empty_npz_file_object_raises(self):
+        npz = io.BytesIO()
+        np.savez(npz)
+        with pytest.raises(ValueError, match="contains no arrays"):
+            Signal.from_numpy(io.BytesIO(npz.getvalue()), sample_rate=50)
+
+    def test_reads_unseekable_file_object(self):
+        npy = io.BytesIO()
+        np.save(npy, np.array([1.0, 2.0]))
+        sig = Signal.from_numpy(_UnseekableSource(npy.getvalue()), sample_rate=50)
+        np.testing.assert_array_equal(sig.data, [1.0, 2.0])
+
+    def test_pandas_label_named_read_is_still_an_array(self):
+        import pandas as pd
+
+        # pandas exposes a column or index label as an attribute, so these have a
+        # `read` attribute. They also have __array__, so they must load as arrays,
+        # not be taken for file objects.
+        series = pd.Series([1.0, 2.0], index=["read", "b"])
+        frame = pd.DataFrame({"read": [1.0, 2.0], "x": [3.0, 4.0]})
+        np.testing.assert_array_equal(Signal.from_numpy(series, sample_rate=10).data, [1.0, 2.0])
+        sig = Signal.from_numpy(frame, sample_rate=10, column=1)
+        np.testing.assert_array_equal(sig.data, [3.0, 4.0])
+
 
 class TestFromPandas:
     def test_from_series_explicit_rate(self):
@@ -191,6 +272,17 @@ class TestFromMatlab:
         path = self._make_mat(tmp_path, {"data": arr})
         s = Signal.from_matlab(path, variable="data", sample_rate=100, column=1)
         np.testing.assert_array_almost_equal(s.data, [10.0, 20.0, 30.0])
+
+    def test_reads_file_object_from_current_position(self):
+        from scipy.io import savemat
+
+        mat = io.BytesIO()
+        savemat(mat, {"sig": np.array([1.0, 2.0, 3.0]), "Fs": 500})
+        buf = _stream_after_prefix(mat.getvalue())
+        s = Signal.from_matlab(buf, variable="sig", sample_rate_variable="Fs")
+        np.testing.assert_array_equal(s.data, [1.0, 2.0, 3.0])
+        assert s.sample_rate == 500
+        assert not buf.closed
 
 
 class TestRateFromDataframe:
@@ -305,6 +397,20 @@ class TestFromAudio:
         sf.write(path, data, 8000, subtype="DOUBLE")
         np.testing.assert_array_equal(Signal.from_audio(path).data, data)
 
+    def test_reads_flac_file_object_from_current_position(self):
+        import soundfile as sf
+
+        # FLAC rather than WAV: libsndfile happens to read a WAV stream that is
+        # not at position 0, but fails on a FLAC one ("flac decoder lost sync").
+        data = np.array([0.1, 0.2, 0.3, -0.1])
+        flac = io.BytesIO()
+        sf.write(flac, data, 44100, format="FLAC")
+        buf = _stream_after_prefix(flac.getvalue())
+        sig = Signal.from_audio(buf)
+        assert sig.sample_rate == 44100
+        np.testing.assert_array_almost_equal(sig.data, data, decimal=4)
+        assert not buf.closed
+
 
 class TestFromParquet:
     def _write_parquet(self, tmp_path, df) -> str:
@@ -362,6 +468,19 @@ class TestFromParquet:
         path = self._write_parquet(tmp_path, df)
         with pytest.raises(ValueError, match="sample_rate"):
             Signal.from_parquet(path, value_column="value")
+
+    def test_reads_file_object_from_current_position(self):
+        import pandas as pd
+
+        parquet = io.BytesIO()
+        pd.DataFrame({"t": [0.0, 0.01, 0.02, 0.03], "value": [1.0, 2.0, 3.0, 4.0]}).to_parquet(
+            parquet
+        )
+        buf = _stream_after_prefix(parquet.getvalue())
+        sig = Signal.from_parquet(buf, value_column="value", time_column="t")
+        assert sig.sample_rate == 100
+        np.testing.assert_array_equal(sig.data, [1.0, 2.0, 3.0, 4.0])
+        assert not buf.closed
 
 
 class TestFromWav:
@@ -443,14 +562,10 @@ class TestFromWav:
     def test_reads_file_object_from_current_position(self):
         from scipy.io import wavfile
 
-        # scipy alone stops before the data chunk and raises when the bytes before
-        # the WAV number at least its sample data plus 8 (12 here), because it
-        # compares absolute stream positions with the WAV's length.
         data = np.array([16384, -16384], dtype=np.int16)
         wav = io.BytesIO()
         wavfile.write(wav, 8000, data)
-        buf = io.BytesIO(bytes(64) + wav.getvalue())
-        buf.seek(64)
+        buf = _stream_after_prefix(wav.getvalue())
         sig = Signal.from_wav(buf)
         np.testing.assert_array_equal(sig.data, data / 32768)
         assert not buf.closed
@@ -478,20 +593,6 @@ class TestFromWav:
         path = str(tmp_path / "hot.wav")
         wavfile.write(path, 8000, data)
         np.testing.assert_array_equal(Signal.from_wav(path).data, data)
-
-
-class _UnseekableSink(io.RawIOBase):
-    """A write-only stream that cannot seek, like a socket or a zip entry."""
-
-    def __init__(self):
-        self.received = bytearray()
-
-    def writable(self):
-        return True
-
-    def write(self, b):
-        self.received += b
-        return len(b)
 
 
 class TestToWav:

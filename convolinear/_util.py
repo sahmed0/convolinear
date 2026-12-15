@@ -5,8 +5,10 @@ Not re-exported from ``convolinear``.
 
 from __future__ import annotations
 
+import io
 import math
-from typing import Any
+import os
+from typing import IO, Any
 
 import numpy as np
 import numpy.typing as npt
@@ -32,6 +34,20 @@ def require_finite(values: npt.NDArray[Any], what: str, hint: str = "") -> None:
     if hint:
         message = f"{message} {hint}"
     raise ValueError(message)
+
+
+def buffered(source: str | os.PathLike[str] | IO[bytes]) -> str | os.PathLike[str] | IO[bytes]:
+    """Return a path unchanged, or the rest of a binary file object as a fresh ``BytesIO``.
+
+    Some readers need a seekable stream that starts at position 0. SciPy's WAV
+    and MAT readers, pyarrow and libsndfile (for FLAC) can misread a stream at
+    any other position, and NumPy cannot read an unseekable one. Copying the
+    data into a new ``BytesIO`` avoids both problems. The caller's stream is
+    read to the end and left open.
+    """
+    if isinstance(source, (str, os.PathLike)):
+        return source
+    return io.BytesIO(source.read())
 
 
 def seconds_to_samples(seconds: float, sample_rate: float) -> int:

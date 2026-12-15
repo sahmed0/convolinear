@@ -119,10 +119,15 @@ wrong peak - now either returns the right answer or raises an error that says wh
 - Exact `==` on `Signal`: same sample rate and identical samples. An FFT round trip changes
   samples by about 1e-15 of the peak, so when you mean "close", compare `.data` with
   `np.testing.assert_allclose` and a small `atol`.
-- `from_wav()`, `to_wav()` and `from_csv()` accept file objects as well as paths: a binary
-  stream such as `io.BytesIO` for the WAV methods, and a binary or text stream for `from_csv()`.
-  The type hints include `IO[bytes]` (and `IO[str]` for `from_csv()`), so typed code such as a
-  web upload handler needs no `cast`.
+- `from_wav()`, `from_audio()`, `from_csv()`, `from_parquet()`, `from_matlab()`, `from_numpy()`
+  and `to_wav()` accept a file object as well as a path: a binary stream such as `io.BytesIO`, or
+  for `from_csv()` a binary or text stream. The type hints include `IO[bytes]` (and `IO[str]` for
+  `from_csv()`), so typed code such as a web upload handler needs no `cast`. `from_numpy()` tells
+  .npy from .npz by the stream's contents.
+- All of these methods read or write a file object at its current position and leave it open. The
+  object does not need to be seekable. Every loader except `from_csv()` first copies the rest of
+  the stream into memory, because some of the underlying readers fail or return wrong data when a
+  stream is not at position 0 or cannot seek.
 
 ### Migration from 0.2
 

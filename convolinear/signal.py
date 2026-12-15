@@ -16,7 +16,7 @@ import numpy.typing as npt
 from scipy import signal as scipy_signal
 from scipy.io import loadmat, wavfile
 
-from ._util import rate_from_elapsed, require_finite, seconds_to_samples
+from ._util import buffered, rate_from_elapsed, require_finite, seconds_to_samples
 from .correlation import Correlation
 
 WindowName = Literal["hann", "hamming", "blackman", "bartlett"]
@@ -162,13 +162,7 @@ class Signal:
             # A WAV held in memory, e.g. from a web upload
             sig = Signal.from_wav(io.BytesIO(wav_bytes))
         """
-        if not isinstance(path, (str, os.PathLike)):
-            # scipy compares the stream's absolute position with the WAV's length,
-            # so it stops before the data chunk when the WAV starts far enough
-            # into the stream, and older scipy cannot read an unseekable one.
-            # Copy the rest of the stream into memory.
-            path = io.BytesIO(path.read())
-        sample_rate, raw = wavfile.read(path)
+        sample_rate, raw = wavfile.read(buffered(path))
         original_dtype = raw.dtype
         data = raw.astype(np.float64)
         if data.ndim > 1:
@@ -185,8 +179,15 @@ class Signal:
         return cls(data, sample_rate)
 
     @classmethod
-    def from_audio(cls, path: str | os.PathLike[str]) -> Signal:
-        """Load a signal from an audio file (WAV,FLAC, MP3, OGG, and others)."""
+    def from_audio(cls, path: str | os.PathLike[str] | IO[bytes]) -> Signal:
+        """Load a signal from an audio file (WAV, FLAC, MP3, OGG, and others).
+
+        Args:
+            path: Path to the audio file, or a binary file object such as
+                  ``io.BytesIO``. A file object is read from its current
+                  position to the end and left open. Its format is detected
+                  from its contents.
+        """
         try:
             import soundfile as sf
         except ImportError:
@@ -196,7 +197,7 @@ class Signal:
                 "MP3 support additionally depends on libsndfile being compiled "
                 "with MP3 support."
             ) from None
-        data, sample_rate = sf.read(path)
+        data, sample_rate = sf.read(buffered(path))
         data = data.astype(np.float64)
         if data.ndim > 1:
             data = data.mean(axis=1)
@@ -322,7 +323,7 @@ class Signal:
     @classmethod
     def from_parquet(
         cls,
-        path: str | os.PathLike[str],
+        path: str | os.PathLike[str] | IO[bytes],
         value_column: str,
         time_column: str | None = None,
         sample_rate: float | None = None,
@@ -340,7 +341,11 @@ class Signal:
         or extra sample) raises ``ValueError``. Pass ``sample_rate`` to skip inference.
 
         Args:
-            path:           Path to the parquet file.
+            path:           Path to the parquet file, or a binary file object
+                            such as ``io.BytesIO``. A file object is read from
+                            its current position to the end and left open.
+                            The whole stream is read into memory, even when
+                            a ``columns`` keyword selects only some of it.
             value_column:   Name of the column containing the signal values.
             time_column:    Name of the column containing timestamps. Can be
                             numeric seconds or a datetime string - both are
@@ -377,7 +382,7 @@ class Signal:
                 "Install them with: pip install pandas pyarrow "
             ) from None
 
-        df = pd.read_parquet(path, **pandas_kwargs)
+        df = pd.read_parquet(buffered(path), **pandas_kwargs)
 
         if value_column not in df.columns:
             available = ", ".join(df.columns.tolist())
@@ -391,15 +396,19 @@ class Signal:
     @classmethod
     def from_numpy(
         cls,
-        array: npt.NDArray[np.float64] | str | os.PathLike[str],
+        array: npt.NDArray[np.float64] | str | os.PathLike[str] | IO[bytes],
         sample_rate: float,
         column: int | None = None,
     ) -> Signal:
         """Load a signal from a NumPy array or a .npy / .npz file.
 
         Args:
-            array:       A 1D NumPy array of samples, or a path string to a
-                         .npy or .npz file.
+            array:       A 1D NumPy array of samples, a path string to a
+                         .npy or .npz file, or a binary file object holding
+                         either, such as ``io.BytesIO``. A file object is read
+                         from its current position to the end and left open.
+                         The format (.npy or .npz) is detected from its
+                         contents.
             sample_rate: Samples per second (a float; fractional and sub-1 Hz
                          rates are supported).
             column:      If ``array`` is 2D (multiple channels), which column
@@ -416,6 +425,9 @@ class Signal:
             # From a .npz archive - first array is used by default
             Signal.from_numpy("data.npz", sample_rate=500)
 
+            # From .npy or .npz bytes held in memory, e.g. from a web upload
+            Signal.from_numpy(io.BytesIO(npy_bytes), sample_rate=500)
+
             # Multi-channel array - pick channel 1
             Signal.from_numpy(multichannel_array, sample_rate=1000, column=1)
         """
@@ -425,10 +437,32 @@ class Signal:
                 archive = np.load(path)
                 keys = list(archive.keys())
                 if not keys:
-                    raise ValueError(f".npz archive '{path}' contains no arrays.")
+                    raise ValueError(
+                        f".npz archive '{path}' contains no arrays. "
+                        "Save at least one array into it, e.g. np.savez(file, data=arr)."
+                    )
                 array = archive[keys[0]]
             else:
                 array = np.load(path)
+        elif (
+            not isinstance(array, np.ndarray)
+            and not hasattr(array, "__array__")
+            and callable(getattr(array, "read", None))
+        ):
+            # A file object has a callable read() and no __array__. pandas exposes labels
+            # as attributes, so a Series or DataFrame with a label named "read" also has
+            # a `read` attribute. The __array__ check makes sure it loads as an array.
+            loaded = np.load(buffered(array))
+            if isinstance(loaded, np.lib.npyio.NpzFile):
+                keys = list(loaded.keys())
+                if not keys:
+                    raise ValueError(
+                        ".npz archive contains no arrays. "
+                        "Save at least one array into it, e.g. np.savez(file, data=arr)."
+                    )
+                array = loaded[keys[0]]
+            else:
+                array = loaded
 
         array = np.asarray(array, dtype=np.float64)
 
@@ -542,7 +576,7 @@ class Signal:
     @classmethod
     def from_matlab(
         cls,
-        path: str | os.PathLike[str],
+        path: str | os.PathLike[str] | IO[bytes],
         variable: str | None = None,
         sample_rate_variable: str | None = None,
         sample_rate: float | None = None,
@@ -555,7 +589,10 @@ class Signal:
         supported.
 
         Args:
-            path:                  Path to the .mat file.
+            path:                  Path to the .mat file, or a binary file
+                                   object such as ``io.BytesIO``. A file object
+                                   is read from its current position to the
+                                   end and left open.
             variable:              Name of the variable to load. If the file
                                    contains only one numeric variable, it is
                                    selected automatically.
@@ -579,7 +616,7 @@ class Signal:
             # Auto-detect the only numeric variable in the file
             Signal.from_matlab("simple.mat", sample_rate=100)
         """
-        mat = loadmat(path)
+        mat = loadmat(buffered(path))
 
         # Filter out metadata keys that loadmat injects starting with '__'
         data_keys = [k for k in mat.keys() if not k.startswith("__")]
