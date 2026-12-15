@@ -1,5 +1,7 @@
 """Tests for Signal file round-trips and pandas/numpy import-export."""
 
+import io
+
 import numpy as np
 import pytest
 
@@ -55,6 +57,17 @@ class TestFromCSV:
         path = self._write_csv(tmp_path, "a,value\n0,1.0\n1,\n2,3.0\n")
         with pytest.raises(ValueError, match="non-finite"):
             Signal.from_csv(path, value_column="value", sample_rate=100)
+
+    def test_reads_binary_file_object(self):
+        buf = io.BytesIO(b"t,value\n0.0,1.0\n0.01,2.0\n0.02,3.0\n0.03,4.0\n")
+        sig = Signal.from_csv(buf, value_column="value", time_column="t")
+        assert sig.sample_rate == 100
+        np.testing.assert_array_equal(sig.data, [1.0, 2.0, 3.0, 4.0])
+
+    def test_reads_text_file_object(self):
+        buf = io.StringIO("value\n1.0\n2.0\n")
+        sig = Signal.from_csv(buf, value_column="value", sample_rate=10)
+        np.testing.assert_array_equal(sig.data, [1.0, 2.0])
 
 
 class TestFromNumpy:
@@ -417,6 +430,69 @@ class TestFromWav:
         spec = sig.fft()
         assert spec.peak_frequency == pytest.approx(200, abs=2)
 
+    def test_reads_binary_file_object(self):
+        from scipy.io import wavfile
+
+        data = np.array([16384, -16384, 8192, 0], dtype=np.int16)
+        buf = io.BytesIO()
+        wavfile.write(buf, 8000, data)
+        sig = Signal.from_wav(io.BytesIO(buf.getvalue()))
+        assert sig.sample_rate == 8000
+        np.testing.assert_array_equal(sig.data, data / 32768)
+
+    def test_reads_file_object_from_current_position(self):
+        from scipy.io import wavfile
+
+        # scipy alone stops before the data chunk and raises when the bytes before
+        # the WAV number at least its sample data plus 8 (12 here), because it
+        # compares absolute stream positions with the WAV's length.
+        data = np.array([16384, -16384], dtype=np.int16)
+        wav = io.BytesIO()
+        wavfile.write(wav, 8000, data)
+        buf = io.BytesIO(bytes(64) + wav.getvalue())
+        buf.seek(64)
+        sig = Signal.from_wav(buf)
+        np.testing.assert_array_equal(sig.data, data / 32768)
+        assert not buf.closed
+
+    def test_24bit_wav_normalises_to_full_scale(self):
+        import wave
+
+        # scipy returns 24-bit PCM in int32 shifted up 8 bits, so the scale is
+        # 2**31, not 2**23. Dividing by 2**23 would make every sample 256 times
+        # too large; 2**23 - 1 must come back as (2**23 - 1) / 2**23.
+        samples = [2**23 - 1, -(2**23), 2**22, 0]
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(3)
+            w.setframerate(8000)
+            w.writeframes(b"".join(s.to_bytes(3, "little", signed=True) for s in samples))
+        sig = Signal.from_wav(io.BytesIO(buf.getvalue()))
+        np.testing.assert_array_equal(sig.data, np.array(samples) / 2**23)
+
+    def test_float_wav_keeps_samples_beyond_full_scale(self, tmp_path):
+        from scipy.io import wavfile
+
+        data = np.array([1.5, -2.0, 0.5], dtype=np.float32)
+        path = str(tmp_path / "hot.wav")
+        wavfile.write(path, 8000, data)
+        np.testing.assert_array_equal(Signal.from_wav(path).data, data)
+
+
+class _UnseekableSink(io.RawIOBase):
+    """A write-only stream that cannot seek, like a socket or a zip entry."""
+
+    def __init__(self):
+        self.received = bytearray()
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        self.received += b
+        return len(b)
+
 
 class TestToWav:
     def test_roundtrip_sample_rate(self, tmp_path):
@@ -459,6 +535,34 @@ class TestToWav:
         path = str(tmp_path / "out.wav")
         with pytest.raises(ValueError, match=r"integer sample rate|Resample first"):
             sig.to_wav(path)
+
+    def test_writes_to_binary_file_object(self):
+        sig = Signal(np.array([0.5, -0.5, 0.25, -0.25]), sample_rate=8000)
+        buf = io.BytesIO()
+        sig.to_wav(buf)
+        reloaded = Signal.from_wav(io.BytesIO(buf.getvalue()))
+        assert reloaded.sample_rate == 8000
+        np.testing.assert_allclose(reloaded.data, sig.data, atol=1 / 32767)
+
+    def test_writes_after_existing_stream_content(self):
+        # scipy alone patches the header at absolute offset 4, overwriting the prefix.
+        sig = Signal(np.array([0.5, -0.5]), sample_rate=8000)
+        buf = io.BytesIO()
+        buf.write(b"prefix")
+        sig.to_wav(buf)
+        written = buf.getvalue()
+        assert written[:6] == b"prefix"
+        reloaded = Signal.from_wav(io.BytesIO(written[6:]))
+        np.testing.assert_allclose(reloaded.data, sig.data, atol=1 / 32767)
+        assert not buf.closed
+
+    def test_writes_to_unseekable_stream(self):
+        sig = Signal(np.array([0.5, -0.5]), sample_rate=8000)
+        sink = _UnseekableSink()
+        sig.to_wav(sink)
+        reloaded = Signal.from_wav(io.BytesIO(bytes(sink.received)))
+        assert reloaded.sample_rate == 8000
+        np.testing.assert_allclose(reloaded.data, sig.data, atol=1 / 32767)
 
 
 class TestToDataframe:

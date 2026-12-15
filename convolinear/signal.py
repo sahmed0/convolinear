@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import math
 import numbers
 import os
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeGuard, cast, final
+from typing import IO, TYPE_CHECKING, Any, ClassVar, Literal, TypeGuard, cast, final
 
 import numpy as np
 import numpy.typing as npt
@@ -144,8 +145,29 @@ class Signal:
     # --- Constructors ---
 
     @classmethod
-    def from_wav(cls, path: str | os.PathLike[str]) -> Signal:
-        """Load a signal from a WAV file. Stereo files are converted to mono."""
+    def from_wav(cls, path: str | os.PathLike[str] | IO[bytes]) -> Signal:
+        """Load a signal from a WAV file. Stereo files are converted to mono.
+
+        Integer PCM is scaled into [-1, 1): 8-bit unsigned (offset binary) and
+        16-, 24- and 32-bit signed. Float WAVs (32- and 64-bit) load as stored,
+        so samples outside [-1, 1] are kept.
+
+        Args:
+            path: Path to the WAV file, or a binary file object such as
+                  ``io.BytesIO``. A file object is read from its current
+                  position to the end and left open.
+
+        Example::
+
+            # A WAV held in memory, e.g. from a web upload
+            sig = Signal.from_wav(io.BytesIO(wav_bytes))
+        """
+        if not isinstance(path, (str, os.PathLike)):
+            # scipy compares the stream's absolute position with the WAV's length,
+            # so it stops before the data chunk when the WAV starts far enough
+            # into the stream, and older scipy cannot read an unseekable one.
+            # Copy the rest of the stream into memory.
+            path = io.BytesIO(path.read())
         sample_rate, raw = wavfile.read(path)
         original_dtype = raw.dtype
         data = raw.astype(np.float64)
@@ -226,7 +248,7 @@ class Signal:
     @classmethod
     def from_csv(
         cls,
-        path: str | os.PathLike[str],
+        path: str | os.PathLike[str] | IO[bytes] | IO[str],
         value_column: str,
         time_column: str | None = None,
         sample_rate: float | None = None,
@@ -244,7 +266,10 @@ class Signal:
         or extra sample) raises ``ValueError``. Pass ``sample_rate`` to skip inference.
 
         Args:
-            path:           Path to the CSV file.
+            path:           Path to the CSV file, or a file object (binary or
+                            text) such as ``io.BytesIO`` or ``io.StringIO``. A
+                            file object is read from its current position and
+                            left open.
             value_column:   Name of the column containing the signal values.
             time_column:    Name of the column containing timestamps. Can be
                             numeric seconds or a datetime string - both are
@@ -265,6 +290,9 @@ class Signal:
 
             # CSV with ISO datetime timestamps
             Signal.from_csv("log.csv", value_column="temp", time_column="timestamp")
+
+            # CSV held in memory, e.g. from a web upload
+            Signal.from_csv(io.BytesIO(csv_bytes), value_column="voltage", sample_rate=500)
 
         Raises:
             ValueError: if a column is not found, neither ``time_column`` nor
@@ -1504,8 +1532,20 @@ class Signal:
 
     # --- Input/Output & visualisation ---
 
-    def to_wav(self, path: str | os.PathLike[str]) -> Signal:
+    def to_wav(self, path: str | os.PathLike[str] | IO[bytes]) -> Signal:
         """Save the signal as a 16-bit WAV file. Returns self for chaining.
+
+        Args:
+            path: Path to write to, or a writable binary file object such as
+                  ``io.BytesIO``. A file object receives the WAV at its current
+                  position and is left open.
+
+        Example::
+
+            # WAV bytes in memory, e.g. for a download response
+            buf = io.BytesIO()
+            sig.to_wav(buf)
+            wav_bytes = buf.getvalue()
 
         Raises:
             ValueError: if the sample rate is not integer-valued. WAV headers
@@ -1521,7 +1561,14 @@ class Signal:
         # Clip to [-1, 1] and convert to int16
         clipped = np.clip(self.data, -1.0, 1.0)
         int_data = (clipped * 32767).astype(np.int16)
-        wavfile.write(path, int(self.sample_rate), int_data)
+        if isinstance(path, (str, os.PathLike)):
+            wavfile.write(path, int(self.sample_rate), int_data)
+        else:
+            # scipy patches the header by seeking to absolute offsets, which
+            # corrupts a stream not at position 0 and fails on an unseekable one.
+            buf = io.BytesIO()
+            wavfile.write(buf, int(self.sample_rate), int_data)
+            path.write(buf.getvalue())
         return self
 
     def to_numpy(self, include_time: bool = False, copy: bool = True) -> npt.NDArray[np.float64]:

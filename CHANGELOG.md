@@ -73,6 +73,12 @@ wrong peak - now either returns the right answer or raises an error that says wh
   increasing.`
 - An empty CSV with a time column raised `IndexError`; it now raises `ValueError` saying that at
   least 2 rows are needed.
+- `to_wav()` and `from_wav()` could fail on a file object that was not at position 0. SciPy
+  accepted file objects even though the type hints did not. `to_wav()` wrote the RIFF size field
+  over bytes 4-7 of the stream, so the existing data was corrupted and the WAV could not be read
+  back, with no error. `from_wav()` raised SciPy's `UnboundLocalError` when enough other data
+  came before the WAV. Both now read or write at the stream's current position, and `to_wav()`
+  also writes to unseekable streams.
 
 ### Changed
 
@@ -113,6 +119,10 @@ wrong peak - now either returns the right answer or raises an error that says wh
 - Exact `==` on `Signal`: same sample rate and identical samples. An FFT round trip changes
   samples by about 1e-15 of the peak, so when you mean "close", compare `.data` with
   `np.testing.assert_allclose` and a small `atol`.
+- `from_wav()`, `to_wav()` and `from_csv()` accept file objects as well as paths: a binary
+  stream such as `io.BytesIO` for the WAV methods, and a binary or text stream for `from_csv()`.
+  The type hints include `IO[bytes]` (and `IO[str]` for `from_csv()`), so typed code such as a
+  web upload handler needs no `cast`.
 
 ### Migration from 0.2
 
