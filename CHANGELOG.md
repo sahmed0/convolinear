@@ -100,6 +100,10 @@ wrong peak - now either returns the right answer or raises an error that says wh
   because `time_delay()` delegates to `correlate()`.
 - `ndarray + sig` and NumPy ufuncs such as `np.sin(sig)` raise `TypeError`. Neither worked
   before; apply ufuncs to `sig.data`.
+- `to_wav()` now scales samples by 32768 and rounds to the nearest 16-bit value. Before, it scaled
+  by 32767 and always rounded towards zero, so saving and reloading a signal made it very slightly
+  quieter. The new scale matches `from_wav()`, and reloaded samples are now as close to the
+  originals as 16-bit audio allows. The 16-bit values in saved files can differ from 0.2 by up to 2.
 
 ### Added
 

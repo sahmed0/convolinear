@@ -618,7 +618,7 @@ class TestToWav:
         path = str(tmp_path / "out.wav")
         sig.to_wav(path)
         _, raw = wavfile.read(path)
-        recovered = raw.astype(np.float64) / 32767
+        recovered = raw.astype(np.float64) / 32768
         np.testing.assert_array_almost_equal(recovered, sig.data, decimal=3)
 
     def test_integer_valued_float_rate_writes(self, tmp_path):
@@ -636,6 +636,34 @@ class TestToWav:
         path = str(tmp_path / "out.wav")
         with pytest.raises(ValueError, match=r"integer sample rate|Resample first"):
             sig.to_wav(path)
+
+    def test_roundtrip_is_exact_on_16bit_levels(self):
+        # Each sample is an exact multiple of 1/32768, so rounding loses nothing.
+        data = np.array([0.5, -0.5, 0.25, -1.0, 1 / 32768])
+        buf = io.BytesIO()
+        Signal(data, sample_rate=8000).to_wav(buf)
+        reloaded = Signal.from_wav(io.BytesIO(buf.getvalue()))
+        np.testing.assert_array_equal(reloaded.data, data)
+
+    def test_rounds_to_nearest_16bit_level(self, tmp_path):
+        from scipy.io import wavfile
+
+        # Truncating would pull these towards zero: [100, -100, 100].
+        sig = Signal(np.array([100.7, -100.7, 100.2]) / 32768, sample_rate=8000)
+        path = str(tmp_path / "out.wav")
+        sig.to_wav(path)
+        _, raw = wavfile.read(path)
+        np.testing.assert_array_equal(raw, [101, -101, 100])
+
+    def test_full_scale_positive_clips_to_int16_max(self, tmp_path):
+        from scipy.io import wavfile
+
+        # +1.0 * 32768 is one past int16 max; it must clip, not wrap to -32768.
+        sig = Signal(np.array([1.0, 2.0, -2.0]), sample_rate=8000)
+        path = str(tmp_path / "out.wav")
+        sig.to_wav(path)
+        _, raw = wavfile.read(path)
+        np.testing.assert_array_equal(raw, [32767, 32767, -32768])
 
     def test_writes_to_binary_file_object(self):
         sig = Signal(np.array([0.5, -0.5, 0.25, -0.25]), sample_rate=8000)

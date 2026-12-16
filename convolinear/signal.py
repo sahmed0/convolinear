@@ -1575,6 +1575,10 @@ class Signal:
     def to_wav(self, path: str | os.PathLike[str] | IO[bytes]) -> Signal:
         """Save the signal as a 16-bit WAV file. Returns self for chaining.
 
+        Samples are clipped to [-1, 1], scaled by 32768 and rounded to the
+        nearest 16-bit value. :meth:`from_wav` reverses the scaling. +1.0 is
+        saved as 32767, the largest 16-bit value.
+
         Args:
             path: Path to write to, or a writable binary file object such as
                   ``io.BytesIO``. A file object receives the WAV at its current
@@ -1598,9 +1602,10 @@ class Signal:
                 f"{self.sample_rate:g} Hz. Resample first, e.g. "
                 f".resample({max(1, round(self.sample_rate))})."
             )
-        # Clip to [-1, 1] and convert to int16
-        clipped = np.clip(self.data, -1.0, 1.0)
-        int_data = (clipped * 32767).astype(np.int16)
+        # from_wav divides 16-bit samples by 32768, so multiply by the same number
+        # here. +1.0 becomes 32768, but the largest int16 is 32767, so clip again.
+        scaled = np.round(np.clip(self.data, -1.0, 1.0) * 32768)
+        int_data = np.clip(scaled, -32768, 32767).astype(np.int16)
         if isinstance(path, (str, os.PathLike)):
             wavfile.write(path, int(self.sample_rate), int_data)
         else:
