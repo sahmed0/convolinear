@@ -65,9 +65,10 @@ pandas = ["pandas>=2.0", "pyarrow>=14.0"]
 audio = ["soundfile>=0.13.0"]
 
 [project.urls]
-Homepage   = "https://github.com/sahmed0/convolinear#readme"
-Repository = "https://github.com/sahmed0/convolinear"
-Issues     = "https://github.com/sahmed0/convolinear/issues"
+Homepage      = "https://github.com/sahmed0/convolinear#readme"
+Documentation = "https://convolinear.sajidahmed.co.uk/"
+Repository    = "https://github.com/sahmed0/convolinear"
+Issues        = "https://github.com/sahmed0/convolinear/issues"
 
 [dependency-groups]
 dev = [

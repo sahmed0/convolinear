@@ -1,3 +1,7 @@
+---
+description: Five short convolinear recipes - clean up and save a recording, mix tones and find peaks, filter in the frequency domain, build a spectrogram, and round-trip through pandas.
+---
+
 # Quickstart
 
 Five short recipes covering the paths most people need first. Each one stands alone.

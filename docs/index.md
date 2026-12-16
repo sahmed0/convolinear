@@ -1,3 +1,8 @@
+---
+title: Fluent signal processing for Python
+description: convolinear is a chainable Python library for digital signal processing - load audio, filter, take the FFT, build spectrograms and detect peaks in one line, on top of NumPy and SciPy.
+---
+
 # convolinear
 
 A clean, chainable Python library for digital signal processing.

@@ -31,7 +31,7 @@ flowchart LR
 1. Make sure `main` is green and the working tree is clean.
 2. Bump the version in `pyproject.toml` and `convolinear/__init__.py`. They must match the tag.
 3. Add the release section to `CHANGELOG.md`. The `## [x.y.z]` heading must match the tag with the `v` stripped, otherwise the automated release notes come out empty and the workflow fails.
-4. Run the distribution smoke test locally: `uv run --no-project --python 3.13 scripts/smoke_test_dist.py`, then `shx rm -rf dist` (`shx` needed because I use Windows).
+4. Run the distribution smoke test locally: `uv run --no-project --python 3.13 scripts/smoke_test_dist.py`, then `rm -r dist`.
 5. Push the git tag:
    ```bash
    git tag -a vx.y.z -m "vx.y.z"
