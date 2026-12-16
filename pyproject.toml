@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 # Only include source files, README and LICENSE in .tar.gz file
 [tool.hatch.build.targets.sdist]
-include = ["convolinear/**", "README.md", "LICENSE"]
+include = ["convolinear/**", "/README.md", "/LICENSE"]
 
 # Only include source files in .whl file
 [tool.hatch.build.targets.wheel]

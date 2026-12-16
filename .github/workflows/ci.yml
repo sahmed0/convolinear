@@ -9,6 +9,10 @@ on:
       - '**.png'
       - 'docs/**'
       - 'mkdocs.yml'
+      - 'overrides/**'
+      - '.github/workflows/docs.yml'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/dist_smoke.yml'
   pull_request:
     branches: [main]
     paths-ignore:
@@ -18,6 +22,10 @@ on:
       - '**.png'
       - 'docs/**'
       - 'mkdocs.yml'
+      - 'overrides/**'
+      - '.github/workflows/docs.yml'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/dist_smoke.yml'
   workflow_dispatch:
 
 permissions:
