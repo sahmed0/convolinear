@@ -616,10 +616,7 @@ class Signal:
             # Auto-detect the only numeric variable in the file
             Signal.from_matlab("simple.mat", sample_rate=100)
         """
-        # loadmat() reads file objects, but older scipy-stubs releases only allow a
-        # path. Typing the argument as Any lets mypy pass with those releases too.
-        source: Any = buffered(path)
-        mat = loadmat(source)
+        mat = loadmat(buffered(path))
 
         # Filter out metadata keys that loadmat injects starting with '__'
         data_keys = [k for k in mat.keys() if not k.startswith("__")]
