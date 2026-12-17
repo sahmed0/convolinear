@@ -288,11 +288,11 @@ CASES: list[Case] = [
     Case("base (no extras)", BASE),
     Case("base @ python 3.14 (highest classified version)", BASE, python="3.14"),
     # Holds core deps at their declared pyproject floors, on the minimum
-    # Python (3.11) - also covers the declared Python floor.
+    # Python (3.12) - also covers the declared Python floor.
     Case(
         "base @ declared dependency floors",
         BASE,
-        python="3.11",
+        python="3.12",
         pins=BASE_FLOOR_PINS,
     ),
     Case("base from sdist", BASE, from_sdist=True),

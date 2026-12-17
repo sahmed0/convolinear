@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python: ["3.11", "3.12", "3.13", "3.14"]
+        python: ["3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -58,3 +58,21 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy convolinear
       - run: uv run pytest --cov=convolinear --cov-report=term --cov-fail-under=93
+
+  # Runs the suite with every direct dependency, extras included, at the minimum
+  # version declared in pyproject.toml, on the oldest supported Python. Uses
+  # --no-project because the lockfile pins newer versions.
+  minimum-versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: >-
+          uv run --isolated --no-project --python 3.12 --resolution lowest-direct
+          --with-editable ".[plot,pandas,audio]"
+          --with "pytest>=9.0.3" --with "hypothesis>=6.100"
+          python -m pytest

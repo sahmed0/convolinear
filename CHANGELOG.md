@@ -15,6 +15,13 @@ wrong peak - now either returns the right answer or raises an error that says wh
 
 ### Breaking changes
 
+- **Python 3.12 or later is required, and the minimum dependency versions rise.** The current
+  versions of NumPy and SciPy no longer support Python 3.11, and convolinear now follows them.
+  The core needs NumPy 2.3.0 and SciPy 1.15.0. The optional extras need matplotlib 3.10.0,
+  pandas 2.3.0 and pyarrow 19.0; soundfile stays at 0.13.0. These versions come from a new
+  [support policy](https://github.com/sahmed0/convolinear/blob/main/RELEASING.md#support-policy)
+  based on [SPEC 0](https://scientific-python.org/specs/spec-0000/).
+  On Python 3.11, pip and uv keep installing convolinear 0.2.1, so upgrade Python to get 0.3.0.
 - **`Signal.correlate()` returns a `Correlation`** instead of a `Signal`. A `Signal` has a time
   axis that starts at zero, but index 0 of a full cross-correlation is lag `-(len(other) - 1)`
   samples, so every time read off the old result was wrong. `Correlation` carries `lags` (in
@@ -137,6 +144,7 @@ wrong peak - now either returns the right answer or raises an error that says wh
 
 | 0.2.x | 0.3.0 |
 |---|---|
+| Python 3.11 | upgrade to Python 3.12 or later; on 3.11, pip keeps installing 0.2.1 |
 | `spec.in_range(lo, hi)` on a `Spectrum` | `spec.band_limit(lo, hi)` |
 | `sig.correlate(x).data` | `sig.correlate(x).values`; the lag axis is `.lags` |
 | Signal methods on a correlation result | `Signal(corr.values, corr.sample_rate)` rebuilds the 0.2 object |

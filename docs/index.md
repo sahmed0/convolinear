@@ -35,7 +35,7 @@ Signal.from_wav("audio.wav").bandpass(300, 3000).normalize().fft().plot()
 
 ## Install
 
-**Core requirements:** Python 3.11+, NumPy >= 1.23.2, SciPy >= 1.9.2
+**Core requirements:** Python 3.12+, NumPy >= 2.3.0, SciPy >= 1.15.0
 
 **Optional dependencies** unlock the following loaders and features:
 

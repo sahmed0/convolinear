@@ -15,7 +15,7 @@ name = "convolinear"
 version = "0.2.1"
 description = "Fluent signal processing for Python, one line at a time."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
@@ -47,7 +47,6 @@ classifiers = [
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -55,13 +54,13 @@ classifiers = [
     "Topic :: Multimedia :: Sound/Audio :: Analysis",
 ]
 dependencies = [
-    "numpy>=1.23.2",
-    "scipy>=1.9.2",
+    "numpy>=2.3.0",
+    "scipy>=1.15.0",
 ]
 
 [project.optional-dependencies]
-plot   = ["matplotlib>=3.6.0"]
-pandas = ["pandas>=2.0", "pyarrow>=14.0"]
+plot   = ["matplotlib>=3.10.0"]
+pandas = ["pandas>=2.3.0", "pyarrow>=19.0"]
 audio = ["soundfile>=0.13.0"]
 
 [project.urls]
@@ -77,11 +76,11 @@ dev = [
     "hypothesis>=6.100",
     "ruff>=0.8",
     "mypy>=1.14",
-    "scipy-stubs>=1.14",
+    "scipy-stubs>=1.18.1.1",
     "pandas-stubs>=2.0",
-    "matplotlib>=3.6.0",
-    "pandas>=2.0",
-    "pyarrow>=14.0",
+    "matplotlib>=3.10.0",
+    "pandas>=2.3.0",
+    "pyarrow>=19.0",
     "soundfile>=0.13.0",
 ]
 docs = [
@@ -99,7 +98,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "NPY", "RUF"]
@@ -109,8 +108,7 @@ source = ["convolinear"]
 
 [tool.mypy]
 files = ["convolinear"]
-# scipy-stubs ships PEP 695 `type` statements that mypy only parses under 3.12+;
-# the package itself still targets 3.11+ and uses no 3.12-only syntax.
+# Check against the oldest supported Python, regardless of which version runs mypy.
 python_version = "3.12"
 strict = true
 

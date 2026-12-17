@@ -26,9 +26,28 @@ flowchart LR
 - **Why release notes come from the CHANGELOG:** so there is one source of truth.
 
 
+## Support policy
+
+This is based on [SPEC 0](https://scientific-python.org/specs/spec-0000/), with a longer window
+for Python.
+
+- **Python:** each version is supported for at least 36 months after its initial release,
+  and for as long as the latest feature releases of both NumPy and SciPy support it.
+- **Direct dependencies, core and optional:** every feature release from the last 24 months is
+  supported, and always at least the two most recent.
+- **Exceptions:** a minimum version may be higher if a release has no wheels for the oldest
+  supported Python, has been withdrawn, has a known security problem, or doesn't work with the
+  other minimum versions. Exceptions should be recorded in `CHANGELOG.md`.
+- Versions outside these windows are dropped in the next minor release of convolinear.
+
+This doesn't apply to development dependencies. Their versions are set by `uv.lock`, and their
+minimums rise only when needed.
+
+
 ## Normal release
 
-1. Make sure `main` is green and the working tree is clean.
+1. Make sure `main` is green and the working tree is clean. For a minor release, also recheck the
+   minimum versions against the [support policy](#support-policy).
 2. Bump the version in `pyproject.toml` and `convolinear/__init__.py`. They must match the tag.
 3. Add the release section to `CHANGELOG.md`. The `## [x.y.z]` heading must match the tag with the `v` stripped, otherwise the automated release notes come out empty and the workflow fails.
 4. Run the distribution smoke test locally: `uv run --no-project --python 3.13 scripts/smoke_test_dist.py`, then `rm -r dist`.
@@ -42,7 +61,10 @@ flowchart LR
    >If the publish step fails, nothing has been uploaded. If the cause is a setting outside the repository (for example, a Trusted Publishing misconfiguration on PyPI), fix it and use **Re-run failed jobs**; the tested artifacts are reused, so there is no need to re-tag or rebuild. If the fix needs a code or metadata change, delete the tag, commit the fix, and tag again.
 
 7. Check <https://pypi.org/project/convolinear/> renders the README, including the hero image.
-8. The conda-forge bot opens a PR against <https://github.com/conda-forge/convolinear-feedstock>. Check the dependency pins against `pyproject.toml`, then merge it.
+8. The conda-forge bot opens a PR against <https://github.com/conda-forge/convolinear-feedstock>.
+   Check the dependency pins and `python_min` against `pyproject.toml`, then merge it. The recipe
+   is `noarch`, so conda ignores `requires-python`; if `python_min` is too low, conda installs the
+   release on a Python version it doesn't support.
 
 
 ## Dry run with a release candidate
