@@ -877,6 +877,46 @@ class TestTimestampValidation:
             Signal.from_csv(str(path), value_column="value", time_column="ts")
 
     @pytest.mark.parametrize(
+        "missing",
+        [[0], [99], [0, 1, 98, 99]],
+        ids=["first row", "last row", "two rows at each end"],
+    )
+    def test_missing_timestamps_at_the_ends_can_be_dropped(self, missing):
+        """Rows missing a timestamp at the start or end can be dropped, leaving an even signal."""
+        import pandas as pd
+
+        # 100 rows, so index 99 is the last row.
+        times = pd.Series(pd.date_range("2024-01-01", periods=100, freq="10ms"))
+        times[missing] = pd.NaT
+        series = pd.Series(np.arange(100.0), index=pd.DatetimeIndex(times))
+        with pytest.raises(ValueError, match="missing values"):
+            Signal.from_pandas(series)
+        assert Signal.from_pandas(series[series.index.notna()]).sample_rate == 100.0
+
+    def test_missing_timestamp_in_the_middle_cannot_be_dropped(self):
+        """Dropping a row in the middle leaves a gap in the timestamps, which is rejected."""
+        import pandas as pd
+
+        times = pd.Series(pd.date_range("2024-01-01", periods=100, freq="10ms"))
+        times[50] = pd.NaT  # a row in the middle
+        series = pd.Series(np.arange(100.0), index=pd.DatetimeIndex(times))
+        with pytest.raises(ValueError, match="missing values"):
+            Signal.from_pandas(series)
+        # Without that row, the timestamps skip 10 ms.
+        with pytest.raises(ValueError, match="not uniformly spaced"):
+            Signal.from_pandas(series[series.index.notna()])
+
+    def test_missing_timestamp_in_the_middle_can_be_filled_in(self):
+        """Interpolating the missing timestamp restores the 10 ms spacing."""
+        import pandas as pd
+
+        times = pd.Series(pd.date_range("2024-01-01", periods=100, freq="10ms"))
+        times[50] = pd.NaT  # a row in the middle
+        filled = pd.DatetimeIndex(times.interpolate())
+        series = pd.Series(np.arange(100.0), index=filled)
+        assert Signal.from_pandas(series).sample_rate == 100.0
+
+    @pytest.mark.parametrize(
         ("freq", "rate"), [("1ms", 1000.0), ("125us", 8000.0), ("300ms", 1 / 0.3)]
     )
     def test_recordings_of_different_lengths_can_be_combined(self, freq, rate):

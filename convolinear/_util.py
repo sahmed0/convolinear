@@ -84,8 +84,10 @@ def rate_from_elapsed(elapsed: npt.NDArray[np.float64]) -> float:
         raise ValueError("Need at least 2 rows to infer sample rate.")
     if not np.isfinite(elapsed).all():
         raise ValueError(
-            "Timestamps contain missing values (NaT or NaN). Drop those rows before loading, "
-            "or pass sample_rate explicitly."
+            "Timestamps contain missing values (NaT or NaN). If they are at the start or end of "
+            "the data, drop those rows. If they are elsewhere, dropping a row leaves a gap, so "
+            "fill in the missing timestamp instead (e.g. by calling pandas' Series.interpolate() "
+            "on the timestamp column). You can also pass sample_rate explicitly."
         )
     intervals = np.diff(elapsed)
     if np.any(intervals <= 0):
