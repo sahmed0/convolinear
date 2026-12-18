@@ -108,9 +108,27 @@ def rate_from_elapsed(elapsed: npt.NDArray[np.float64]) -> float:
             "(e.g. pandas' DataFrame.resample(...).interpolate()), or pass sample_rate "
             "explicitly if the rows are uniform in some other sense (e.g. trading days)."
         )
-    # Don't round the rate: daily data has a true rate of 1/86400 Hz, which
-    # rounding would turn into 0.
-    return (n - 1) / span
+    return _without_rounding_error((n - 1) / span)
+
+
+def _without_rounding_error(rate: float) -> float:
+    """Return the nominal rate that ``rate`` differs from only by rounding error.
+
+    Rounding error in the timestamps depends on the recording's length, so two
+    1 kHz recordings could read 1000.0 and 1000.0000000000001 Hz. Signals with
+    different rates can't be combined, so both must read 1000.0.
+
+    A nominal rate has at most 10 significant digits. The sampling period is
+    checked as well as the rate, because a period of 0.3 s is a rate of
+    3.333... Hz. Any other rate, such as an estimate from timestamps with
+    jitter, is returned unchanged.
+    """
+    if math.isinf(rate):  # duration too short: the rate overflowed, and Signal rejects inf
+        return rate
+    for candidate in (float(f"{rate:.10g}"), 1 / float(f"{1 / rate:.10g}")):
+        if math.isclose(candidate, rate, rel_tol=1e-12):
+            return candidate
+    return rate
 
 
 def frozen(values: npt.ArrayLike) -> npt.NDArray[np.float64]:

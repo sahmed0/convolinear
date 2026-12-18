@@ -2,8 +2,8 @@
 
 Signal processing tools usually assume audio-rate data, and quietly break below 1 Hz - a rate of
 "one sample per day" rounds to zero and takes the analysis with it. `convolinear` stores sample
-rates as plain floats with no rounding anywhere, so a daily series is just a signal whose rate
-happens to be `1/86400` Hz.
+rates as floats and never rounds them to whole numbers, so a daily series is just a signal whose
+rate happens to be `1/86400` Hz.
 
 That matters because the interesting cycles in daily data - weekly trading rhythms, annual seasonality,
 multi-year business cycles - live at frequencies far below 1 Hz, and they respond to exactly the same
@@ -57,16 +57,18 @@ span several decades.
 
 ## Reading real dated data
 
-Loading a dated series infers the rate for you, with no rounding:
+Loading a dated series infers the rate for you:
 
 ```python
 sig = Signal.from_csv("temperatures.csv", value_column="temp", time_column="date")
 print(sig.sample_rate)  # ~1.1574074074074073e-05 for daily rows
 ```
 
-`Signal.from_pandas(df)` does the same for a `DatetimeIndex`. Note the inferred rate is the raw
-mean rate, `(rows - 1) / (last - first)`, and generally won't be an exact round number, so compare
-it with `pytest.approx` rather than `==`. The timestamps must be uniformly spaced: a gap (say, a
-missing day) raises `ValueError` rather than silently compressing the time axis. Fill the gap first,
-or pass `sample_rate` explicitly. One consequence worth knowing: `to_wav()` rejects fractional
-rates outright, since WAV headers cannot represent them.
+`Signal.from_pandas(df)` does the same for a `DatetimeIndex`. The inferred rate is the mean rate,
+`(rows - 1) / (last - first)`, except that a nominal rate (at most 10 significant digits, such as
+1000 Hz) is returned exactly when the mean rate differs from it only by floating-point rounding
+error. Timestamps with jitter or limited resolution only give an estimate of the true rate, so
+compare it with `pytest.approx` rather than `==`. The timestamps must be uniformly spaced:
+a gap (say, a missing day) raises `ValueError` rather than silently compressing the time axis. Fill
+the gap first, or pass `sample_rate` explicitly. One consequence worth knowing: `to_wav()` rejects
+fractional rates outright, since WAV headers cannot represent them.

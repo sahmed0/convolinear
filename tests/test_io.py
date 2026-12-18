@@ -876,6 +876,24 @@ class TestTimestampValidation:
         with pytest.raises(ValueError, match="missing values"):
             Signal.from_csv(str(path), value_column="value", time_column="ts")
 
+    @pytest.mark.parametrize(
+        ("freq", "rate"), [("1ms", 1000.0), ("125us", 8000.0), ("300ms", 1 / 0.3)]
+    )
+    def test_recordings_of_different_lengths_can_be_combined(self, freq, rate):
+        """Recordings of different lengths get the same rate, so they can be combined."""
+        import pandas as pd
+
+        signals = []
+        # Rounding error depends on the number of samples, so use several lengths.
+        for n in (10, 100, 1234, 5000):
+            index = pd.date_range("2024-01-01", periods=n, freq=freq)
+            signals.append(Signal.from_pandas(pd.Series(np.ones(n), index=index)))
+        assert {sig.sample_rate for sig in signals} == {rate}
+        # Mixing zero-pads the shorter signal, so the result has the longer length.
+        assert len(signals[0] + signals[3]) == 5000
+        # Joining end-to-end adds the lengths: 10 + 1234 samples.
+        assert len(signals[0].concat(signals[2])) == 1244
+
     def test_header_only_csv_raises_value_error(self, tmp_path):
         """0.2.1 raised IndexError from times.iloc[0] on an empty frame."""
         path = tmp_path / "empty.csv"
@@ -907,6 +925,45 @@ class TestRateFromElapsed:
 
         assert rate_from_elapsed(np.array([0.0, 0.01, 0.02, 0.03])) == 100.0
         assert rate_from_elapsed(np.arange(30) * 86400.0) == 1 / 86400
+
+    @pytest.mark.parametrize("start", [0.0, 1.5, 100.0])
+    @pytest.mark.parametrize("rate", [7.0, 360.0, 1000.0, 1 / 0.3, 1 / 86400])
+    def test_rate_does_not_depend_on_length(self, rate, start):
+        """A nominal rate is returned exactly, whatever the number of samples or start time."""
+        from convolinear._util import rate_from_elapsed
+
+        # Rounding error changes with the number of samples: try 60 consecutive lengths
+        # and two long recordings.
+        for n in [*range(200, 260), 5000, 12345]:
+            times = start + np.arange(n) / rate
+            assert rate_from_elapsed(times - times[0]) == rate
+
+    def test_nominal_rates_can_have_10_significant_digits(self):
+        """1234.567891 has exactly 10 significant digits, the most a nominal rate can have."""
+        from convolinear._util import rate_from_elapsed
+
+        rate = 1234.567891
+        assert {rate_from_elapsed(np.arange(n) / rate) for n in range(100, 400)} == {rate}
+
+    def test_time_span_too_small_to_give_a_rate_raises(self):
+        """A duration too short to give a finite rate is rejected by Signal's own validation."""
+        import pandas as pd
+
+        # 1 / 1e-310 s exceeds the largest float, so the rate overflows to inf.
+        with pytest.raises(ValueError, match="finite positive number, got inf"):
+            Signal.from_pandas(pd.Series([1.0, 1.0], index=[0.0, 1e-310]))
+
+    def test_estimated_rate_is_not_replaced_by_a_nominal_rate(self):
+        """Only floating-point rounding error is removed; an estimated rate keeps its own error."""
+        from convolinear._util import rate_from_elapsed
+
+        # Timestamps limited to 1 ms resolution give a rate near 360 Hz, but not exactly 360 Hz.
+        times = np.round(np.arange(3600) / 360, 3)
+        assert rate_from_elapsed(times) == 3599 / times[-1]
+        assert rate_from_elapsed(times) != 360.0
+        # A relative offset of 1e-10 from 1000 Hz is far larger than rounding error, so it stays.
+        almost = 1000.0 * (1 + 1e-10)
+        assert rate_from_elapsed(np.arange(1001) / almost) == pytest.approx(almost, rel=1e-14)
 
     def test_three_rows_with_a_missing_sample_do_not_raise(self):
         """With only 3 rows, a missing sample can't be told apart from jitter, so this loads."""
