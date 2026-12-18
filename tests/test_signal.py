@@ -385,6 +385,45 @@ class TestHighpass:
 
 
 class TestResample:
+    @pytest.mark.parametrize(
+        ("freq", "low", "high"),
+        [(3800, 0.998, 1.002), (4100, 0.0, 0.01), (4200, 0.0, 0.002), (6000, 0.0, 0.002)],
+    )
+    def test_keeps_content_below_the_new_nyquist_and_removes_it_above(self, freq, low, high):
+        """Tone amplitude after resampling 48 kHz to 8 kHz (new Nyquist 4000 Hz).
+
+        3800 Hz is 95% of the Nyquist frequency, 4100 Hz is 102.5% and 4200 Hz is 105%.
+        SciPy's default filter keeps only 76% at 3800 Hz and lets through 24% at 4200 Hz.
+        """
+        down = Signal.sine(freq, duration=1.0, sample_rate=48000).resample(8000)
+        # The filter reaches 60 samples into the data at 8 kHz, so skipping 1000 samples
+        # at each end leaves out everything it distorts.
+        middle = down.data[1000:-1000]
+        assert low <= np.sqrt(2 * np.mean(middle**2)) <= high
+
+    def test_upsampling_adds_no_images(self):
+        """A 3800 Hz tone at 8 kHz stays one tone at 48 kHz.
+
+        SciPy's default filter adds a second one at 4200 Hz, 24% as strong.
+        """
+        up = Signal.sine(3800, duration=1.0, sample_rate=8000).resample(48000)
+        expected = np.sin(2 * np.pi * 3800 * up.time_axis)
+        # The filter reaches 360 samples into the data at 48 kHz, so skipping 1000 samples
+        # at each end leaves out everything it distorts. The remaining error is about
+        # 0.0002 (the pass band ripple), so 0.003 is well clear of it, while a second tone
+        # at 24% would be off by about 0.24.
+        np.testing.assert_allclose(up.data[1000:-1000], expected[1000:-1000], atol=0.003)
+
+    def test_same_rate_returns_the_samples_unchanged(self):
+        """A ratio of 1/1 is not filtered.
+
+        The filter's cutoff would be the Nyquist frequency, which ``firwin`` rejects.
+        """
+        sig = Signal(np.random.default_rng(0).standard_normal(100), 1000)
+        out = sig.resample(1000)
+        assert out == sig
+        assert out is not sig
+
     def test_upsample_length(self):
         sig = Signal.sine(440, duration=1.0, sample_rate=8000)
         up = sig.resample(16000)
@@ -448,7 +487,7 @@ class TestResample:
         """1000 -> 2001 Hz is the fraction 2001/1000.
 
         Its denominator is small enough, but a polyphase filter for it would be
-        about 40000 coefficients long, so the FFT method is used.
+        about 240000 coefficients long, so the FFT method is used.
         """
         sig = Signal(np.random.default_rng(0).standard_normal(10), 1000)
         out = sig.resample(2001)
@@ -470,7 +509,8 @@ class TestResample:
         out = sig.resample(1 / 3600)
         assert len(out) == 24000
         assert out.sample_rate == 1 / 3600
-        expected = scipy_signal.resample_poly(sig.data, 24, 1, padtype="line")[:24000]
+        taps = scipy_signal.firwin(120 * 24 + 1, 1 / 24, window=("kaiser", 5.0))
+        expected = scipy_signal.resample_poly(sig.data, 24, 1, window=taps, padtype="line")[:24000]
         np.testing.assert_allclose(out.data, expected, atol=1e-12)
 
 

@@ -1149,17 +1149,27 @@ class Signal:
     def resample(self, new_sample_rate: float) -> Signal:
         """Resample the signal to a new sample rate.
 
-        When the ratio of the two rates reduces to a fraction whose numerator
-        and denominator are both at most 1000 (every standard audio conversion,
-        such as 44.1 kHz to 48 kHz, does), this uses polyphase FIR filtering
-        with linear-extrapolation padding, so non-periodic data does not ring at
-        the edges. The FIR filter rolls off just below the lower of the two
-        Nyquist frequencies, so content in the top ~10% of the band is
-        attenuated (a tone at 0.9 x Nyquist loses about 7%). Otherwise, or for
-        a single-sample signal, it falls back to the FFT method, which assumes
-        the signal is periodic. Both paths return
+        When the new rate divided by the old rate reduces to a fraction whose
+        numerator and denominator are both at most 1000, this uses polyphase FIR
+        filtering. Most audio conversions qualify: 44.1 kHz to 48 kHz has the
+        ratio 160/147. Otherwise, or for a single-sample signal, it falls back to
+        the FFT method. For example, 11.025 kHz to 32 kHz has the ratio 1280/441,
+        so it uses the FFT method. Both paths return
         ``round(n * new_sample_rate / sample_rate)`` samples, and both apply
         anti-aliasing when downsampling.
+
+        The polyphase filter changes the amplitude of a tone by under 0.2% up to
+        95% of the lower of the two Nyquist frequencies, and reduces a tone above
+        102.5% of it to under 1%. Between 95% and 102.5% (the transition band) the
+        amplitude falls from about 1 to 0, and a tone exactly at that Nyquist
+        frequency is halved.
+
+        The FFT method assumes the signal is periodic, so it distorts the edges
+        unless the first and last samples match. The polyphase path instead
+        continues the data along the straight line through the first and last
+        samples. That keeps the edges of slowly varying or trending signals
+        accurate, but a signal that oscillates quickly near its ends (close to
+        the lower Nyquist frequency) is still distorted there.
 
         Raises:
             ValueError: if the new rate is too low to keep at least one sample.
@@ -1173,21 +1183,30 @@ class Signal:
         ratio = Fraction(float(new_sample_rate)) / Fraction(self.sample_rate)
         approx = ratio.limit_denominator(1000)
         # limit_denominator only keeps the denominator small. The filter's length
-        # grows with the larger of the two numbers (about 20 x max(numerator,
-        # denominator)), so 1 kHz -> 999999 Hz on 100 samples would need 1.1 GB.
-        # Keep the numerator small too.
+        # grows with the larger of the two numbers (120 x max(numerator,
+        # denominator)), so 1 kHz -> 999999 Hz on 100 samples would need
+        # gigabytes. Keep the numerator small too.
         if (
             len(self.data) >= 2
             and approx.numerator <= 1000
             and abs(approx - ratio) <= ratio * Fraction(1, 10**9)
         ):
-            # Polyphase filtering, with the ends padded by extending the data in
-            # a straight line, so it doesn't assume the signal repeats and the
-            # edges don't ring. It returns ceil(n x numerator / denominator)
-            # samples, never fewer than new_n, so trim to new_n.
-            resampled = scipy_signal.resample_poly(
-                self.data, approx.numerator, approx.denominator, padtype="line"
-            )[:new_n]
+            up, down = approx.numerator, approx.denominator
+            longest = max(up, down)
+            if longest == 1:  # the same rate: nothing to filter
+                resampled = self.data
+            else:
+                # SciPy's default filter has 20 x longest + 1 taps and lets through 24%
+                # of a tone 5% above the lower Nyquist frequency. Six times as many taps
+                # let through under 0.1%. Longer is sharper but slower.
+                taps = scipy_signal.firwin(120 * longest + 1, 1 / longest, window=("kaiser", 5.0))
+                # resample_poly pads the ends by continuing the data along the straight
+                # line through the first and last samples, so it doesn't assume the
+                # signal repeats. It returns ceil(n x up / down) samples, never fewer
+                # than new_n, so trim to new_n.
+                resampled = scipy_signal.resample_poly(
+                    self.data, up, down, window=taps, padtype="line"
+                )[:new_n]
         else:
             # The ratio isn't a fraction with both numbers at most 1000 (e.g.
             # 44100 -> 22050.3, or 1 -> 44100), or there is only one sample:
