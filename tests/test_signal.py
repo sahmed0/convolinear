@@ -1,6 +1,8 @@
 """Tests for the Signal class: construction, properties, transformations,
 operators, filters, convolution/correlation/delay, peaks, and generators."""
 
+import warnings
+
 import numpy as np
 import pytest
 from scipy import signal as scipy_signal
@@ -1164,6 +1166,86 @@ class TestCorrelate:
         b = Signal(-np.concatenate([np.zeros(100), a.data[:-100]]), 1000)
         assert b.time_delay(a) == pytest.approx(0.1)
         assert b.correlate(a).peak_value < 0
+
+    def test_time_delay_of_a_steady_tone_can_match_an_inverted_copy(self):
+        """By default, a 10 Hz tone delayed by 0.03 s matches an inverted copy at -0.02 s."""
+        t = np.arange(1000) / 1000
+        tone = Signal(np.sin(2 * np.pi * 10 * t), 1000)
+        delayed = Signal(np.sin(2 * np.pi * 10 * (t - 0.03)), 1000)
+        assert delayed.time_delay(tone) == pytest.approx(-0.02)
+        assert delayed.time_delay(tone, allow_inverted=False) == pytest.approx(0.03)
+
+    @pytest.mark.parametrize("delay", [10, 30, 45, -10, -30, -45])
+    def test_max_delay_finds_the_right_match_of_a_repeating_signal(self, delay):
+        """Without the limit, a 10 Hz tone with harmonics can match a whole period away."""
+
+        def wave(samples, phase):
+            angle = 2 * np.pi * samples / 100 + phase
+            return sum(np.sin(k * angle) / k for k in (1, 2, 3, 4))
+
+        n = np.arange(1000)
+        for phase in np.linspace(0.01, 2 * np.pi, 24, endpoint=False):
+            tone, delayed = Signal(wave(n, phase), 1000), Signal(wave(n - delay, phase), 1000)
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                found = delayed.time_delay(tone, max_delay=0.049, allow_inverted=False)
+            assert found == pytest.approx(delay / 1000, abs=0.0011)  # within one sample
+
+    def test_max_delay_is_inclusive_in_both_directions(self):
+        """0.29 s at 100 Hz is 28.999999999999996 samples, and must still reach lag 29."""
+        base = np.random.default_rng(0).standard_normal(200)
+        sent = Signal(base, 100)
+        received = Signal(np.concatenate([np.zeros(29), base[:-29]]), 100)
+        assert received.time_delay(sent, max_delay=0.29) == pytest.approx(0.29)
+        assert sent.time_delay(received, max_delay=0.29) == pytest.approx(-0.29)
+
+    def test_max_delay_with_signals_of_different_lengths(self):
+        pulse = np.random.default_rng(0).standard_normal(50)
+        recording = np.zeros(1000)
+        recording[200:250] = pulse
+        long, short = Signal(recording, 1000), Signal(pulse, 1000)
+        assert long.time_delay(short, max_delay=0.25) == pytest.approx(0.2)
+        assert short.time_delay(long, max_delay=0.25) == pytest.approx(-0.2)
+        assert long.time_delay(short, max_delay=100) == pytest.approx(0.2)
+
+    @pytest.mark.parametrize("delay", [30, -30])
+    def test_max_delay_below_the_real_delay_raises_if_the_peak_is_cut_off(self, delay):
+        n = np.arange(1000)
+        tone = Signal(np.sin(2 * np.pi * n / 100), 1000)
+        delayed = Signal(np.sin(2 * np.pi * (n - delay) / 100), 1000)
+        with pytest.raises(ValueError, match=r"still rising at max_delay=0\.01 s"):
+            delayed.time_delay(tone, max_delay=0.01, allow_inverted=False)
+
+    @pytest.mark.parametrize("sign", [1, -1])
+    def test_max_delay_below_the_real_delay_warns_of_a_stronger_match(self, sign):
+        base = np.random.default_rng(0).standard_normal(1000)
+        sent = Signal(base, 1000)
+        received = Signal(sign * np.concatenate([np.zeros(200), base[:-200]]), 1000)
+        with pytest.warns(UserWarning, match=r"beyond max_delay=0\.1 s") as caught:
+            received.time_delay(sent, max_delay=0.1)
+        assert caught[0].filename == __file__  # points at the caller, not the library
+        with pytest.warns(UserWarning, match="much stronger match"):
+            sent.time_delay(received, max_delay=0.1)
+
+    @pytest.mark.parametrize("max_delay", [0, -0.1, 0.0005, np.nan, np.inf])
+    def test_invalid_max_delay_raises(self, max_delay):
+        sig = Signal.noise(duration=0.1, sample_rate=1000, seed=0)
+        with pytest.raises(ValueError, match=r"at least one sample \(0\.001 s\)"):
+            sig.time_delay(sig, max_delay=max_delay)
+
+    def test_time_delay_does_not_mistake_rounding_error_for_a_positive_match(self):
+        """SciPy correlates long signals by FFT, which leaves tiny rounding errors instead of 0."""
+        sent, received = np.zeros(5000), np.zeros(5000)
+        sent[100:400] = np.hanning(300)
+        received[2500:2800] = -np.hanning(300)
+        with pytest.raises(ValueError, match="No match"):
+            Signal(received, 1000).time_delay(Signal(sent, 1000), allow_inverted=False)
+
+    def test_time_delay_of_a_silent_signal_raises(self):
+        silence = Signal(np.zeros(100), 1000)
+        noise = Signal.noise(duration=0.1, sample_rate=1000, seed=0)
+        with pytest.raises(ValueError, match="neither signal is silent"):
+            noise.time_delay(silence)
 
     def test_time_delay_positive_when_self_lags(self):
         sr = 1000

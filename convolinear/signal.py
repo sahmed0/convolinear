@@ -6,6 +6,7 @@ import io
 import math
 import numbers
 import os
+import warnings
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -1312,28 +1313,103 @@ class Signal:
             lags = scipy_signal.correlation_lags(len(self.data), len(other_data), mode=mode)
         return Correlation(lags / self.sample_rate, values, self.sample_rate)
 
-    def time_delay(self, other: Signal | npt.ArrayLike) -> float:
+    def time_delay(
+        self,
+        other: Signal | npt.ArrayLike,
+        *,
+        max_delay: float | None = None,
+        allow_inverted: bool = True,
+    ) -> float:
         """Estimate the time delay (in seconds) between this signal and ``other``.
 
-        Returns the lag of the largest *absolute* cross-correlation, so a
-        polarity-inverted copy (a common echo) still gives the right delay.
-        Read the polarity from ``correlate(other).peak_value``: negative means
-        inverted. This is exactly ``self.correlate(other).peak_lag``.
+        By default, returns the lag of the largest *absolute* cross-correlation,
+        so a polarity-inverted copy (as some echoes are) still gives the right delay.
+        Without ``max_delay``, read the polarity from
+        ``correlate(other).peak_value``: negative means inverted.
 
         A **positive** result means this signal is delayed relative to
         ``other`` (its features arrive later); a negative result means it
         arrives earlier.
+
+        Remove any constant offset from both signals first with ``remove_dc()``,
+        because it can hide the real match.
+
+        **Repeating signals**, such as a steady tone, match again one period
+        away, and can match an inverted copy half a period away. For these, use
+        ``allow_inverted=False`` and set ``max_delay`` to less than half a
+        period. If the real delay is longer than ``max_delay``, the result is
+        wrong, and this can't always be detected, so base the limit on something
+        you know, such as the distance between two microphones.
+
+        Args:
+            other:          The signal to compare with, or a 1-D array.
+            max_delay:      The longest delay to consider, in seconds, in either
+                            direction. Defaults to ``None`` (no limit).
+            allow_inverted: Whether a polarity-inverted match can be returned.
 
         Example::
 
             # Recover a known 0.1 s delay between two microphones
             delay = mic_a.time_delay(mic_b)
 
+            # A steady hum, with the microphones 1 m (about 3 ms) apart
+            delay = hum_a.time_delay(hum_b, max_delay=0.0032, allow_inverted=False)
+
         Raises:
             ValueError: if ``other`` is a Signal with a different sample rate,
-                or is not 1-D.
+                or is not 1-D; if ``max_delay`` is not finite or is shorter than
+                one sample; if the correlation is still rising at ``max_delay``;
+                or if nothing matches, such as when a signal is silent.
+
+        Warns:
+            UserWarning: if there is a much stronger match beyond ``max_delay``.
         """
-        return self.correlate(other).peak_lag
+        limit = None
+        if max_delay is not None:
+            finite = math.isfinite(max_delay)
+            limit = seconds_to_samples(max_delay, self.sample_rate) if finite else 0
+            if limit < 1:
+                raise ValueError(
+                    f"max_delay must be finite and at least one sample "
+                    f"({1 / self.sample_rate:g} s), got {max_delay}."
+                )
+
+        corr = self.correlate(other)
+        magnitudes = np.abs(corr.values)
+        scores = magnitudes if allow_inverted else corr.values
+        start, stop = 0, len(scores)
+        if limit is not None:
+            zero_lag = len(scores) - len(self.data)
+            start = max(zero_lag - limit, 0)
+            stop = min(zero_lag + limit + 1, len(scores))
+        best = start + int(np.argmax(scores[start:stop]))
+
+        # Treat tiny scores as zero, because FFT rounding error can leave small positive
+        # values where the true correlation is zero.
+        if scores[best] <= 1e-12 * magnitudes.max():
+            raise ValueError(
+                "No match was found between the signals. Check that neither signal is silent, that "
+                "max_delay is long enough, and that neither is inverted if allow_inverted=False."
+            )
+
+        before, after = scores[:start], scores[stop:]  # both empty without max_delay
+        rising_before = best == start and len(before) > 0 and before[-1] > scores[best]
+        rising_after = best == stop - 1 and len(after) > 0 and after[0] > scores[best]
+        if rising_before or rising_after:
+            raise ValueError(
+                f"The correlation is still rising at max_delay={max_delay} s, so there is a "
+                "stronger match beyond it. Increase max_delay if the real delay could be longer. "
+                "If the signals repeat and neither is inverted, use allow_inverted=False."
+            )
+        # A repeating signal matches about equally well one period away, so warn only
+        # about a clearly stronger match.
+        if max(before.max(initial=0), after.max(initial=0)) > 1.5 * scores[best]:
+            warnings.warn(
+                f"There is a much stronger match beyond max_delay={max_delay} s, so the real "
+                "delay may be longer. Increase max_delay, unless you mean to ignore that match.",
+                stacklevel=2,
+            )
+        return float(corr.lags[best])
 
     def find_peaks(
         self,
