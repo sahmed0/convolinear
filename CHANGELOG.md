@@ -38,6 +38,9 @@ answer, so some results change. There are no compatibility shims: the migration 
   raise. `order=0` used to return the input unfiltered.
 - **`time_delay()` raises `ValueError` when nothing matches**, such as when a signal is silent. It
   used to return the earliest possible lag, as if that were a match.
+- **`to_wav()` leaves a file object at the end of the WAV it wrote**, not back at the start. Call
+  `buf.seek(0)` before reading it back; otherwise `buf.read()` returns no data and `from_wav(buf)`
+  fails.
 - **Signals are unhashable**, because `==` now compares values. Signals can't be dict keys, set
   members or `lru_cache` arguments.
 - **`sig == array` returns `False`** instead of an array filled with `False`. Neither compares the
@@ -53,6 +56,7 @@ answer, so some results change. There are no compatibility shims: the migration 
 | `sig.correlate(x).data` | `sig.correlate(x).values`; the lag axis is `.lags` |
 | Signal methods on a correlation result | `Signal(corr.values, corr.sample_rate)` rebuilds the 0.2 object |
 | `time_delay()` on signals that may be silent | catch `ValueError` and treat it as no match |
+| Reading a file object straight after `sig.to_wav(buf)` | call `buf.seek(0)` first |
 | `spec.in_range(lo, hi)` on a `Spectrum` | `spec.band_limit(lo, hi)` |
 | Loading data containing NaN | drop or interpolate first, e.g. `series.interpolate()` |
 | Loading gapped timestamps | resample onto a uniform grid, or pass `sample_rate=` explicitly |
