@@ -227,10 +227,8 @@ class Spectrum:
         """Build a zero-phase Spectrum from a magnitude spectrum (synthesis).
 
         Reverses the library's amplitude convention to produce real, zero-phase
-        rfft coefficients: every component becomes a cosine. This replaces the
-        lossy v0.1.0 ``to_signal(sample_rate)`` pathway and keeps spectral-shaping
-        and synthesis workflows possible now that :meth:`Signal.fft` round-trips
-        exactly.
+        rfft coefficients: every component becomes a cosine. Use it for
+        spectral shaping and synthesis.
 
         Each magnitude is placed at its true frequency, derived from the bin
         spacing, so a sub-band magnitude spectrum synthesises back at the correct

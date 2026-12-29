@@ -133,7 +133,7 @@ let through are rejected up front:
 - **Samples must be finite.** NaN or inf anywhere raises, and the error says where the first one
   is. Drop or interpolate missing values first, for example with `series.interpolate()`.
 - **Inferred sample rates need uniformly spaced timestamps.** An interval that differs from the
-  mean by more than half of it is a missing or extra sample, and loading raises. Pass
+  mean by more than 50% is a missing or extra sample, and loading raises. Pass
   `sample_rate=` to override the inference.
 - **Each filter needs a minimum number of samples.** The default order-4 `lowpass` needs 16, and
   the error names the minimum for the order and filter you asked for.

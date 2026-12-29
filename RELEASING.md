@@ -50,6 +50,9 @@ minimums rise only when needed.
    minimum versions against the [support policy](#support-policy).
 2. Bump the version in `pyproject.toml` and `convolinear/__init__.py`. They must match the tag.
 3. Add the release section to `CHANGELOG.md`. The `## [x.y.z]` heading must match the tag with the `v` stripped, otherwise the automated release notes come out empty and the workflow fails.
+   Include a change only if someone who installs or uses the package could notice it or need to act
+   on it. That covers corrections to misleading documentation, but not CI, tests, release tooling or
+   internal refactors.
 4. Run the distribution smoke test locally: `uv run --no-project --python 3.13 scripts/smoke_test_dist.py`, then `rm -r dist`.
 5. Push the git tag:
    ```bash
