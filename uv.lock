@@ -474,7 +474,7 @@ wheels = [
 
 [[package]]
 name = "convolinear"
-version = "0.3.0rc1"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
