@@ -6,5 +6,5 @@ from .signal import PeakResult, Signal
 from .spectrogram import Spectrogram
 from .spectrum import Spectrum
 
-__version__ = "0.2.1"
+__version__ = "0.3.0rc1"
 __all__ = ["Correlation", "PeakResult", "PowerSpectrum", "Signal", "Spectrogram", "Spectrum"]
